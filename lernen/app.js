@@ -2770,26 +2770,45 @@ function driveParseRating(t) {
   return null;
 }
 // Kurzer Ton statt Ansage: ok = ein hoher, again = zwei mittlere, sonst ein tiefer langer (nicht verstanden)
-let driveAudio = null;
+// Seit 30.11.2026 als kleine WAV-Datei über <audio> statt Web Audio (AudioContext): Ein AudioContext hält am Handy
+// einen eigenen Dauer-Audiokanal offen – seitdem riss im Auto nach 2–3 Min. die Bluetooth-Verbindung zum Radio ab
+// (gleich im AI-Tutor nach derselben Änderung). <audio> läuft wie die Sprachausgabe und ist danach wieder zu.
+const DRIVE_TONES = { ok: [[880, 0.12]], again: [[440, 0.1], [440, 0.1]], unclear: [[200, 0.3]] };
+const driveBeepUrls = {};
+function driveBeepWav(tones) {
+  const rate = 22050, gap = 0.07;
+  const parts = []; let at = 0.02;
+  for (const [f, d] of tones) { parts.push([f, at, d]); at += d + gap; }
+  const total = Math.ceil((at + 0.02) * rate);
+  const buf = new ArrayBuffer(44 + total * 2), v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, total * 2, true);
+  for (let i = 0; i < total; i++) {
+    const t = i / rate; let x = 0;
+    for (const [f, start, d] of parts) {
+      const lt = t - start;
+      if (lt < 0 || lt > d) continue;
+      x += Math.sin(2 * Math.PI * f * lt) * Math.min(1, lt / 0.015) * Math.max(0, 1 - lt / d) * 0.4;
+    }
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
 function driveBeep(kind) {
   return new Promise(res => {
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!driveAudio) driveAudio = new AC();
-      if (driveAudio.state === 'suspended') driveAudio.resume();
-      const tones = kind === 'ok' ? [[880, 0.12]] : kind === 'again' ? [[440, 0.1], [440, 0.1]] : [[200, 0.3]];
-      let at = driveAudio.currentTime + 0.02;
-      for (const [f, d] of tones) {
-        const o = driveAudio.createOscillator(), g = driveAudio.createGain();
-        o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.4, at + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + d);
-        o.connect(g); g.connect(driveAudio.destination);
-        o.start(at); o.stop(at + d + 0.02);
-        at += d + 0.07;
-      }
-      setTimeout(res, Math.round((at - driveAudio.currentTime) * 1000) + 60);
+      const k = DRIVE_TONES[kind] ? kind : 'unclear';
+      if (!driveBeepUrls[k]) driveBeepUrls[k] = URL.createObjectURL(driveBeepWav(DRIVE_TONES[k]));
+      const a = new Audio(driveBeepUrls[k]);
+      let done = false;
+      const fin = () => { if (!done) { done = true; res(); } };
+      a.onended = () => setTimeout(fin, 60);
+      a.onerror = fin;
+      setTimeout(fin, 1500); // Absicherung, falls onended nicht kommt
+      a.play().catch(fin);
     } catch (e) { res(); }
   });
 }
@@ -2966,7 +2985,6 @@ views.drive = function (root) {
     const queue = due.slice();
     const steps = learnSteps();
     const retried = new Set(); // ohne Bewertung schon einmal ans Ende gestellt
-    try { const AC = window.AudioContext || window.webkitAudioContext; if (!driveAudio) driveAudio = new AC(); driveAudio.resume(); } catch (e) {} // Töne mit dem Antippen freischalten
     const alive = () => driveRun === run && !run.stop;
     const broken = () => !alive() || run.paused;
     paintStats(queue.length);

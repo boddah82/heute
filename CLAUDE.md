@@ -68,6 +68,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Bilder/Orte/Tagesauftrag (02.11.2026) nur simuliert getestet; Emoji-Darstellung hängt vom Gerät ab.
 - Leises Sprechen wird im Auto schlecht erkannt (Rückmeldung 04.11.) – Chrome-Erkennung hat keine Empfindlichkeits-Einstellung.
 - Klemmende Sätze (Test 35) und automatisches Teilen nur simuliert getestet.
+- Auto-Modus: Bluetooth zum Autoradio riss nach 2–3 Min. ab (seit den Tönen per AudioContext, 13.11.). 30.11.2026: Töne als WAV über `<audio>` – ob das hilft, im Auto noch nicht bestätigt.
 - Auto-Modus nur simuliert getestet (Test 34); Erkennung bei Fahrgeräusch/Bluetooth unbekannt. „Verstehen“-Karten (`r:`) seit #58 dabei.
 - Weitere Ideen aus dem Video (nicht gebaut): Vorlage-Insel „Kennenlernen“ als Frage-Antwort-Paare, Zähler „sichere Sätze“.
 - Rhetorik-Ideen (nicht gebaut): Einwand-Rollenspiel, Ausdruck-Karteikarten, Sync, Kamera in Stufe „Frei“, Shorts aus langem Skript.

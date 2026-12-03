@@ -13,16 +13,17 @@ RUNDE=$(echo "if ($DA > $DB) $DA+0.3 else $DB+0.3" | bc)   # Länge einer Runde
 GESAMT=$(echo "$RUNDE * $RUNDEN" | bc)
 
 # Ausschnitt: ganze Breite, Körperbereich (bei Aufnahme von der Seite, Hochformat)
-PANEL="scale=1080:1920,fps=30,setsar=1,crop=1080:930:0:240,scale=1010:-2,pad=1080:ih:35:0:color=0x111111"
-LBL="fontfile=$F:fontsize=100:fontcolor=white:x=30:y=24:box=1:boxcolor=black@0.55:boxborderw=22"
-TXT="fontfile=$F:fontcolor=white:fontsize=64:x=(w-tw)/2:y=62:box=1:boxcolor=black@0.6:boxborderw=26"
+PANEL="scale=1080:1920,fps=30,setsar=1,crop=1080:960:0:210"   # füllt die halbe Bildhöhe
+# Weiße Schrift mit Schatten direkt im Bild, keine dunklen Kästen (Kernregeln 25.11.2026)
+SCH="fontcolor=white:borderw=4:bordercolor=black@0.55:shadowcolor=black@0.6:shadowx=4:shadowy=4"
+LBL="fontfile=$F:fontsize=120:$SCH:x=36"
+TXT="fontfile=$F:fontsize=66:$SCH:x=(w-tw)/2:y=960-th/2"   # auf der Naht, außerhalb der TikTok-Leisten
 
 ffmpeg -v error -y -ss "$AS" -t "$DA" -i "$A" -ss "$BS" -t "$DB" -i "$B" \
   -filter_complex "
-  [0:v]$PANEL,tpad=stop_mode=clone:stop_duration=2,trim=0:$RUNDE,setpts=PTS-STARTPTS,loop=$((RUNDEN-1)):32767:0,setpts=N/30/TB,drawtext=$LBL:text=A[a];
-  [1:v]$PANEL,tpad=stop_mode=clone:stop_duration=2,trim=0:$RUNDE,setpts=PTS-STARTPTS,loop=$((RUNDEN-1)):32767:0,setpts=N/30/TB,drawtext=$LBL:text=B[b];
-  color=c=0x111111:s=1080x1920:r=30:d=$GESAMT[bg];
-  [bg][a]overlay=0:185:shortest=1[t1];[t1][b]overlay=0:1065:shortest=1,
+  [0:v]$PANEL,tpad=stop_mode=clone:stop_duration=2,trim=0:$RUNDE,setpts=PTS-STARTPTS,loop=$((RUNDEN-1)):32767:0,setpts=N/30/TB,drawtext=$LBL:text=A:y=170[a];
+  [1:v]$PANEL,tpad=stop_mode=clone:stop_duration=2,trim=0:$RUNDE,setpts=PTS-STARTPTS,loop=$((RUNDEN-1)):32767:0,setpts=N/30/TB,drawtext=$LBL:text=B:y=40[b];
+  [a][b]vstack,
   drawtext=$TXT:textfile=$T/hook.txt:enable='lt(t,3)',
   drawtext=$TXT:textfile=$T/frage.txt:enable='gte(t,3)',format=yuv420p[v]" \
   -map "[v]" -t "$GESAMT" -c:v libx264 -crf 20 -preset medium -movflags +faststart "$OUT"

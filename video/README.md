@@ -2,7 +2,7 @@
 
 ## `ab_video.sh` – „Erkennst du den Unterschied?“
 
-Zwei Übungsclips (Variante A und B) werden zu einem Hochformat-Video (1080×1920, ohne Ton) zusammengesetzt: A oben, B unten, beide laufen gleichzeitig. Darüber steht 3 Sekunden lang der Einstiegstext, danach die Frage. Jede Wiederholung läuft standardmäßig 2× (letzte Zahl im Aufruf ändert das).
+Zwei Übungsclips (Variante A und B) werden zu einem Hochformat-Video (1080×1920, ohne Ton) zusammengesetzt: A oben, B unten, beide laufen gleichzeitig und füllen das ganze Bild. Text und A/B stehen weiß mit Schatten direkt im Bild, ohne dunkle Kästen (Kernregeln vom 25.11.2026). Der Text sitzt auf der Naht, damit ihn die TikTok-Leisten nicht verdecken. Darüber steht 3 Sekunden lang der Einstiegstext, danach die Frage. Jede Wiederholung läuft standardmäßig 2× (letzte Zahl im Aufruf ändert das).
 
 Die Auflösung kommt nicht ins Video, sondern in die Beschreibung. Musik wird erst in TikTok hinzugefügt (wegen der Rechte).
 

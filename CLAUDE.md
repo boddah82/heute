@@ -61,7 +61,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
   - Klemmende Sätze (13.11.2026 live, ohne Zusatzkosten): nach jedem 2. „Nochmal“ erst die noch unsicheren Wörter des Satzes – überall, auch im Auto-Modus. Kein automatisches Teilen (würde Claude-API kosten, von Ricky abgelehnt); ✂️ Aufteilen bleibt nur als Knopf von Hand
 - Rhetorik-App live (gebaut ab 23.10.2026). 26.11.2026: 🎬 Skripte üben – eigene Video-Skripte aus der „Skript-Übersicht“ (Apps Script) in 4 Stufen frei sprechen, Rückmeldung im Vergleich zum Skript.
 
-- 03.12.2026: Video-Vorlage `video/ab_video.sh` (zwei Übungsclips A/B → Hochformat-Video mit Frage, Auflösung in der Beschreibung). Erstes Video: Rumänisches Kreuzheben.
+- 03.12.2026: Video-Vorlage `video/ab_video.sh` (zwei Übungsclips A/B übereinander → Hochformat-Video mit Frage, Auflösung in der Beschreibung). Erstes Video: Rumänisches Kreuzheben.
 
 ## 7. Offene Punkte
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.

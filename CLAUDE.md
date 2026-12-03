@@ -25,6 +25,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 |---|---|---|
 | `lernen/` | Sprachtraining-App (Hauptprojekt) | https://boddah82.github.io/heute/lernen/ |
 | `rhetorik/` | Rhetorik-Training für Ricky (Widerspruch, spontane Fragen) | https://boddah82.github.io/heute/rhetorik/ |
+| `video/` | Video-Vorlage „Erkennst du den Unterschied?“ (ffmpeg-Skript, Anleitung in `video/README.md`) | – |
 | `index.html` | Mini-Widget „Was machen wir heute?“ – nur mit Auftrag anfassen | Pages-Wurzel |
 | `physio-app/` | Reiz-Reaktions-Tracker (Next.js), nur auf Branch `claude/amazing-franklin-5ue3h5` | Artifact https://claude.ai/artifact/SVYaLs3cpjJSRiwiVsaz8K |
 
@@ -59,6 +60,8 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
   - 🚗 Auto-Modus (03.11.2026): fällige Wörter + Sätze nur per Sprache abfragen, Bewertung per Sprache; #59 Wartezeiten halbiert; 13.11.2026: Wartezeit nach Länge (Wörter kürzer), „richtig“/„falsch“, Töne statt Ansagen, keine Nachfrage, „später“ per Sprache
   - Klemmende Sätze (13.11.2026 live, ohne Zusatzkosten): nach jedem 2. „Nochmal“ erst die noch unsicheren Wörter des Satzes – überall, auch im Auto-Modus. Kein automatisches Teilen (würde Claude-API kosten, von Ricky abgelehnt); ✂️ Aufteilen bleibt nur als Knopf von Hand
 - Rhetorik-App live (gebaut ab 23.10.2026). 26.11.2026: 🎬 Skripte üben – eigene Video-Skripte aus der „Skript-Übersicht“ (Apps Script) in 4 Stufen frei sprechen, Rückmeldung im Vergleich zum Skript.
+
+- 03.12.2026: Video-Vorlage `video/ab_video.sh` (zwei Übungsclips A/B übereinander → Hochformat-Video mit Frage, Auflösung in der Beschreibung). Erstes Video: Rumänisches Kreuzheben.
 
 ## 7. Offene Punkte
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.

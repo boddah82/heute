@@ -331,7 +331,7 @@ function goodStreak(c) { return c.ok !== undefined ? c.ok : c.iv >= 3 ? 2 : 0; }
 // Wiederholungsplanung nach SM-2 (Intervalle in Tagen), ohne Seiteneffekte – auch für die Vorschau unter den Knöpfen.
 function nextCard(c0, r, t, fuzz) {
   const c = Object.assign({ iv: 0, ef: 2.5, reps: 0, lapses: 0, due: t }, c0);
-  // Gut-Serie: „Gut“/„Leicht“ hintereinander, höchstens eins pro Tag (ok, Tag okd); „Nochmal“/„Schwer“ setzt auf 0
+  // Gut-Serie: „Gut“/„Leicht“ hintereinander, höchstens eins pro Tag (ok, Tag okd); „Nochmal“/„Teilweise“ setzt auf 0
   c.ok = goodStreak(c);
   if (r >= 2) { if (c.okd !== t) { c.ok++; c.okd = t; } } else { c.ok = 0; delete c.okd; }
   if (r === 0) { c.iv = 0; c.ef = Math.max(1.3, c.ef - 0.2); c.lapses++; c.due = t; return c; }
@@ -378,7 +378,7 @@ function learnSteps() {
   const days = n => n < 1 ? 'gleich' : n < 3 ? `${n} T` : n < 60 ? `~${n} T` : `~${Math.round(n / 30)} Mon`;
   return {
     begin(id) { const c = state.srs[id]; if (!(id in need) && (!c || c.iv === 0)) need[id] = c && c.reps > 0 ? 1 : 2; },
-    // Vorschau: wann kommt die Karte bei Nochmal/Schwer/Gut/Leicht wieder?
+    // Vorschau: wann kommt die Karte bei Nochmal/Teilweise/Gut/Leicht wieder?
     labels(id) {
       const c = state.srs[id], t = today(), iv = r => days(nextCard(c, r, t).iv);
       if (id in need) return ['gleich', 'gleich', need[id] > 1 ? 'gleich' : iv(2), iv(3)];
@@ -393,7 +393,7 @@ function learnSteps() {
       }
       if (r === 0) { grade(id, 0); need[id] = state.srs[id].reps > 0 ? 1 : 2; return true; }
       if (r === 3) { delete need[id]; grade(id, 3); return false; }
-      if (r === 1) return step(id, r); // Schwer: Schritt wiederholen
+      if (r === 1) return step(id, r); // Teilweise: Schritt wiederholen
       if (--need[id] > 0) return step(id, r);
       delete need[id];
       grade(id, r);
@@ -404,10 +404,11 @@ function learnSteps() {
 function rateButtons(lb) {
   return `<div class="rate">
           <button class="btn again" data-r="0">Nochmal<small>${lb[0]}</small></button>
-          <button class="btn hard" data-r="1">Schwer<small>${lb[1]}</small></button>
+          <button class="btn hard" data-r="1">Teilweise<small>${lb[1]}</small></button>
           <button class="btn good" data-r="2">Gut<small>${lb[2]}</small></button>
           <button class="btn easy" data-r="3">Leicht<small>${lb[3]}</small></button>
-        </div>`;
+        </div>
+        <p class="muted small rate-hint">Nochmal: kaum etwas · Teilweise: Kern ja, nicht alles · Gut: alles (Nachdenken ok) · Leicht: sofort komplett</p>`;
 }
 
 // ---------- Zeitmessung ----------
@@ -757,7 +758,7 @@ function voiceNotice() {
 }
 // Sätze, die in der Satz-Abfrage noch nicht sitzen – schlechteste zuerst (für Hören & Shadowing).
 // „Gut gekonnt“ = SENT_KNOWN-mal hintereinander „Gut“/„Leicht“ an verschiedenen Tagen → fällt raus, alte Fehler zählen dann nicht mehr.
-// Kommt in der Satz-Abfrage wieder „Nochmal“/„Schwer“, ist der Satz wieder dabei.
+// Kommt in der Satz-Abfrage wieder „Nochmal“/„Teilweise“, ist der Satz wieder dabei.
 const SENT_KNOWN = 2;
 function sentenceWeakness(c) {
   return (c.lapses || 0) * 2 + Math.max(0, 2.5 - c.ef) * 6 + (c.iv < 3 ? 2 : c.iv < 7 ? 1 : 0) + (c.due <= today() ? 1 : 0);
@@ -2187,7 +2188,7 @@ function readChapter(root, book, ch) {
       </div>
       <p class="small">${w.total} Wörter · ${w.train} im Training · <b>${w.sure}</b> sitzen${w.due ? ` · <b>${w.due} fällig</b>` : ''}</p>
       <div class="progress" style="margin-bottom:8px"><div style="width:${w.sure / w.total * 100}%"></div></div>
-      <p class="muted small">Wie die normale Abfrage: Nochmal / Schwer / Gut / Leicht, pro Runde ${TEXT_NEW_W} neue Wörter plus alles Fällige. Kleine Wörter (der, die, ihn, von …) kommen nicht einzeln, die lernst du in den Sätzen.</p>
+      <p class="muted small">Wie die normale Abfrage: Nochmal / Teilweise / Gut / Leicht, pro Runde ${TEXT_NEW_W} neue Wörter plus alles Fällige. Kleine Wörter (der, die, ihn, von …) kommen nicht einzeln, die lernst du in den Sätzen.</p>
       <a class="btn primary" href="#read/${book.id}~${ch.n}~cards">Wörter-Runde starten</a>
     </div>` : ''; })()}
     ${(() => { const st = textStats(chapterSrc(book, ch)).s; return st.total ? `<div class="card" id="rd-sents">
@@ -2742,7 +2743,7 @@ views.review = function (root) {
 
 // ---------- Auto-Modus ----------
 // Fällige Wörter + Sätze nur per Sprache: Deutsch vorlesen → laut in der Zielsprache antworten
-// (wird nicht ausgewertet) → Lösung vorlesen → „richtig“/„falsch“ (auch „gewusst“/„schwer“/„nochmal“/„leicht“) sagen.
+// (wird nicht ausgewertet) → Lösung vorlesen → „richtig“/„teilweise“/„falsch“ (auch „gewusst“/„schwer“/„nochmal“/„leicht“) sagen.
 // Ohne erkannte Bewertung: tiefer Ton, Karte kommt einmal am Ende der Runde wieder und bleibt sonst fällig.
 // Rückmeldung nur als kurzer Ton statt Ansage. „Pause“, „weiter“, „Stopp“ jederzeit.
 const DRIVE_ANSWER_MS = 7500; // Sätze
@@ -2762,6 +2763,8 @@ let driveRun = null; // { stop, paused, abort, wake }
 // t kann mehrere Erkennungs-Varianten enthalten, getrennt mit „|“ – die erste verwertbare zählt.
 function driveParseRating(t) {
   for (const v of String(t || '').split('|')) {
+    // „teilweise“ zuerst: „teilweise richtig“/„teilweise falsch“ = Teilweise
+    if (/teilweise|\bteils\b|zum teil|\bhalb\b/.test(v)) return 1;
     if (/nicht (gewusst|bewusst|gut|richtig|wichtig)|nochmal|noch mal|\bnein\b|\bnee\b|\bnö\b|falsch|\bfalls\b|wusste ich nicht|keine ahnung|vergessen/.test(v)) return 0;
     if (/schwer|knapp/.test(v)) return 1;
     if (/leicht|einfach/.test(v)) return 3;
@@ -2926,7 +2929,7 @@ views.drive = function (root) {
         <div id="dv-phase" class="drive-phase">${due.length ? `${due.length} Wiederholungen` : 'Nichts fällig'}</div>
         <div id="dv-text" class="drive-text"></div>
         <div id="dv-heard" class="muted small"></div>
-        ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, du antwortest laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor und du sagst „richtig“ oder „falsch“ (auch „gewusst“, „nochmal“, „schwer“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Hoher Ton = richtig, zwei Töne = kommt nochmal, tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Keine neuen Wörter oder Sätze. Braucht Internet für die Spracherkennung.</p>` : ''}
+        ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, du antwortest laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor und du sagst „richtig“, „teilweise“ oder „falsch“ (auch „gewusst“, „nochmal“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Hoher Ton = richtig, zwei Töne = kommt nochmal, tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Keine neuen Wörter oder Sätze. Braucht Internet für die Spracherkennung.</p>` : ''}
       </div>
       <div class="row">
         ${due.length ? '<button class="btn primary drive-btn grow" id="dv-start">Starten</button>' : '<a class="btn drive-btn grow" href="#home">Zurück</a>'}
@@ -2970,7 +2973,7 @@ views.drive = function (root) {
     const alive = () => driveRun === run && !run.stop;
     const broken = () => !alive() || run.paused;
     paintStats(queue.length);
-    await driveSay(`Auto-Modus. ${queue.length} Wiederholungen. Antworte laut, danach sag richtig oder falsch. Mit Pause hältst du an, mit Stopp hörst du auf.`, true);
+    await driveSay(`Auto-Modus. ${queue.length} Wiederholungen. Antworte laut, danach sag richtig, teilweise oder falsch. Mit Pause hältst du an, mit Stopp hörst du auf.`, true);
 
     while (queue.length && alive()) {
       if (run.paused) {
@@ -3012,7 +3015,7 @@ views.drive = function (root) {
       await driveSay(a.text, a.de);
       if (broken()) continue;
 
-      paint('Richtig oder falsch?', a.text, 'live');
+      paint('Richtig, teilweise oder falsch?', a.text, 'live');
       let r = null;
       {
         // Keine gesprochene Nachfrage: einmal zuhören, mehrere Erkennungs-Varianten auswerten
@@ -4652,7 +4655,7 @@ function textDetail(root, tx) {
     </ul>
     ${withDe.length && !tx.story ? `<div class="card" id="tx-learn">
       <b>🃏 Diesen Text lernen</b>
-      <p class="muted small">Wie die normale Abfrage: ehrlich bewerten (Nochmal / Schwer / Gut / Leicht). Pro Runde nur ${TEXT_NEW_W} neue Wörter bzw. ${TEXT_NEW_S} neue Sätze plus alles, was fällig ist. Kleine Wörter (der, die, ihn, von …) kommen nicht als Wortkarte, die lernst du in den Satz-Karten. Die Karten kommen danach auch in Wörter → Abfragen und in der Satz-Abfrage.</p>
+      <p class="muted small">Wie die normale Abfrage: ehrlich bewerten (Nochmal / Teilweise / Gut / Leicht). Pro Runde nur ${TEXT_NEW_W} neue Wörter bzw. ${TEXT_NEW_S} neue Sätze plus alles, was fällig ist. Kleine Wörter (der, die, ihn, von …) kommen nicht als Wortkarte, die lernst du in den Satz-Karten. Die Karten kommen danach auch in Wörter → Abfragen und in der Satz-Abfrage.</p>
       <b class="small">Wörter</b>
       <div class="chips" style="margin:4px 0">
         <button class="chip ${rev ? '' : 'on'}" data-dir="0">Deutsch → ${lang}</button>

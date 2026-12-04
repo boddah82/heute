@@ -13,7 +13,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 ## 2. Lernprinzipien und Kartenregeln
 - Ziel: Alltags-Sprechen (Italienisch Hauptsprache, Englisch britisch), kein Grammatikwissen.
 - Didaktik wie ein Trainer: Muster selbst entdecken (Beispiele → „Was ändert sich?“ → Regel), nachfragen können, klein schneiden.
-- Vokabeln und Texte: dieselbe Karteikarten-Abfrage `recallSession()`, 4 Knöpfe Nochmal/Schwer/Gut/Leicht, SM-2.
+- Vokabeln und Texte: dieselbe Karteikarten-Abfrage `recallSession()`, 4 Knöpfe Nochmal/Teilweise/Gut/Leicht, SM-2.
 - Karte vorne: nur das Wort bzw. die kurze Bedeutung. Hinten: Erklärung wie ein guter Lehrer (Faustregel, Aha-Moment, Grammatik-Trick, z. B. „avevo: -vo = ich, früher“), kein Wörterbuch-/Fachjargon.
 - Zahlen ausgeschrieben („quaranta“), Ziffer nur in der Bedeutung („vierzig (40)“).
 - Natürliche, idiomatische Sprache geht vor „nur bekannte Wörter benutzen“.

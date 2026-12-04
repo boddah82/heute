@@ -28,7 +28,7 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
         const r = this;
         r.start = () => setTimeout(() => {
           // „rate“: eigene Liste für die Bewertungs-Phase, unabhängig von den Wartezeiten
-          const rating = __script.rate && (document.querySelector('#dv-phase') || {}).textContent === 'Richtig oder falsch?';
+          const rating = __script.rate && (document.querySelector('#dv-phase') || {}).textContent === 'Richtig, teilweise oder falsch?';
           const q = (rating ? __script.rate : __script[r.lang]) || [];
           const v = q.length ? q.shift() : ''; // '' = Stille
           if (v) r.onresult && r.onresult({ results: [[{ transcript: v }]] });

@@ -25,6 +25,7 @@ import ActivityReliability from "./ActivityReliability";
 import LoadProgress from "./LoadProgress";
 import LeadSymptomPanel from "./LeadSymptomPanel";
 import { PDDMAssessment } from "@/lib/types";
+import { getRegion } from "@/lib/regions";
 import ErstbogenForm from "./ErstbogenForm";
 import DraftBanner from "./DraftBanner";
 import { draftKeyFor } from "@/lib/erstbogenDraft";
@@ -60,6 +61,11 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
   });
   const [pddmMode, setPddmMode] = useState<null | "live" | "paper" | "erstbogen">(null);
   const [editing, setEditing] = useState<PDDMAssessment | null>(null);
+  // Alle gespeicherten Erstbögen dieses Mandanten – egal unter welchem Bereich
+  // gespeichert, damit "Bearbeiten" immer auffindbar ist.
+  const savedIntakes = [...(record?.pddm ?? [])]
+    .filter((a) => a.intake)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
   const { entries, updateEntry, deleteEntry, addEntry } = usePatientCheckIns(patientId, regionId);
   const otherRegionIds = usePatientOtherRegionsWithEntries(patientId, regionId);
@@ -185,12 +191,35 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
                 Schritt 1 von 3 – Bestandsaufnahme
               </p>
             )}
+            {savedIntakes.length > 0 && (
+              <div className="rounded-lg border-2 border-emerald-500 dark:border-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 p-3 space-y-2">
+                <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                  Gespeicherter Erstbogen {savedIntakes.length > 1 ? `(${savedIntakes.length})` : ""}
+                </p>
+                {savedIntakes.map((a) => (
+                  <button
+                    key={a.id}
+                    onClick={() => {
+                      setRegionId(a.regionId);
+                      setEditing(a);
+                    }}
+                    className="w-full rounded-lg bg-emerald-700 text-white font-semibold py-2.5 px-3 text-sm hover:bg-emerald-800 transition text-left"
+                  >
+                    ✎ Erstbogen vom {new Date(a.date).toLocaleDateString("de-DE")} bearbeiten · Bereich {getRegion(a.regionId).label}
+                  </button>
+                ))}
+              </div>
+            )}
             <DraftBanner draftKey={draftKeyFor(patientId)} onResume={() => setPddmMode("erstbogen")} />
             <button
               onClick={() => setPddmMode("erstbogen")}
-              className="w-full rounded-lg bg-brand-800 text-white font-semibold py-2.5 text-sm hover:bg-brand-900 transition"
+              className={
+                savedIntakes.length > 0
+                  ? "w-full rounded-lg border border-brand-700 dark:border-brand-400 text-brand-700 dark:text-brand-300 bg-white dark:bg-slate-800 font-semibold py-2.5 text-sm"
+                  : "w-full rounded-lg bg-brand-800 text-white font-semibold py-2.5 text-sm hover:bg-brand-900 transition"
+              }
             >
-              Erstbogen übertragen (mit Arbeitshypothese)
+              {savedIntakes.length > 0 ? "+ Neuen (leeren) Erstbogen übertragen" : "Erstbogen übertragen (mit Arbeitshypothese)"}
             </button>
             <div className="grid grid-cols-2 gap-2">
               <button

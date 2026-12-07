@@ -57,7 +57,17 @@ function Choice({ options, value, onChange }: { options: readonly string[]; valu
   );
 }
 
-function Scale({ value, onChange, ends, label }: { value?: number; onChange: (v: number | undefined) => void; ends: string[]; label: string }) {
+function Scale({ value, onChange, ends, label }: { value?: SV; onChange: (v: SV | undefined) => void; ends: string[]; label: string }) {
+  // Tippen: eine Zahl wählen. Zweite Zahl tippen: Spanne (z. B. 7–10).
+  // Bei einer Spanne setzt der nächste Tipp wieder eine einzelne Zahl.
+  function pick(v: number) {
+    if (value === undefined) return onChange(v);
+    if (Array.isArray(value)) return onChange(v);
+    if (value === v) return onChange(undefined);
+    onChange([Math.min(value, v), Math.max(value, v)]);
+  }
+  const inRange = (v: number) => (Array.isArray(value) ? v >= value[0] && v <= value[1] : value === v);
+  const isEnd = (v: number) => (Array.isArray(value) ? v === value[0] || v === value[1] : value === v);
   return (
     <div>
       <div className="grid grid-cols-11 gap-1" role="group" aria-label={label}>
@@ -65,10 +75,12 @@ function Scale({ value, onChange, ends, label }: { value?: number; onChange: (v:
           <button
             key={v}
             type="button"
-            onClick={() => onChange(value === v ? undefined : v)}
+            onClick={() => pick(v)}
             className={`rounded-full aspect-square text-xs font-medium border ${
-              value === v
+              isEnd(v)
                 ? "bg-brand-700 text-white border-brand-700 dark:border-brand-400"
+                : inRange(v)
+                ? "bg-brand-100 dark:bg-brand-900/60 text-brand-900 dark:text-brand-100 border-brand-300 dark:border-brand-700"
                 : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600"
             }`}
           >
@@ -78,6 +90,7 @@ function Scale({ value, onChange, ends, label }: { value?: number; onChange: (v:
       </div>
       <div className="flex justify-between mt-0.5">
         <span className="text-[11px] text-slate-500 dark:text-slate-400">{ends[0]}</span>
+        {Array.isArray(value) && <span className="text-[11px] font-medium text-brand-700 dark:text-brand-300">Spanne {value[0]}–{value[1]}</span>}
         <span className="text-[11px] text-slate-500 dark:text-slate-400">{ends[1]}</span>
       </div>
     </div>
@@ -104,6 +117,28 @@ export interface ErstbogenResult {
   intake: IntakeData;
 }
 
+// Skalenwert: eine Zahl oder eine Spanne [von, bis], z. B. "7–10" vom Bogen.
+type SV = number | [number, number];
+
+function svMid(v: SV | undefined): number | undefined {
+  if (v === undefined) return undefined;
+  return Array.isArray(v) ? (v[0] + v[1]) / 2 : v;
+}
+
+function svRange(v: SV | undefined): [number, number] | undefined {
+  return Array.isArray(v) ? v : undefined;
+}
+
+// "30-60", "30 bis 60", "45" -> Spanne oder Zahl
+function parseMinutes(text: string): SV | undefined {
+  const nums = (text.match(/\d+/g) ?? []).map(Number);
+  if (nums.length === 0) return undefined;
+  if (nums.length === 1) return nums[0];
+  const a = Math.min(nums[0], nums[1]);
+  const b = Math.max(nums[0], nums[1]);
+  return a === b ? a : [a, b];
+}
+
 interface DraftData {
   regionId: string;
   date: string;
@@ -112,15 +147,15 @@ interface DraftData {
   duration?: string;
   course?: string;
   lead: string;
-  leadValue?: number;
+  leadValue?: SV;
   leadMin: string;
-  goals: { label: string; value?: number }[];
-  rested?: number;
+  goals: { label: string; value?: SV }[];
+  rested?: SV;
   redFlags: Record<string, "Ja" | "Nein">;
   own: string;
   told: string;
   expect: string;
-  pain: { current?: number; maxLoad?: number; afterMaxLoad?: number };
+  pain: { current?: SV; maxLoad?: SV; afterMaxLoad?: SV };
   answers: Record<string, string>;
   notes: Record<string, string>;
 }
@@ -149,15 +184,15 @@ export default function ErstbogenForm({
   const [duration, setDuration] = useState<string | undefined>(d0?.duration);
   const [course, setCourse] = useState<string | undefined>(d0?.course);
   const [lead, setLead] = useState(d0?.lead ?? "");
-  const [leadValue, setLeadValue] = useState<number | undefined>(d0?.leadValue);
+  const [leadValue, setLeadValue] = useState<SV | undefined>(d0?.leadValue);
   const [leadMin, setLeadMin] = useState(d0?.leadMin ?? "");
-  const [goals, setGoals] = useState<{ label: string; value?: number }[]>(d0?.goals ?? [{ label: "" }, { label: "" }, { label: "" }]);
-  const [rested, setRested] = useState<number | undefined>(d0?.rested);
+  const [goals, setGoals] = useState<{ label: string; value?: SV }[]>(d0?.goals ?? [{ label: "" }, { label: "" }, { label: "" }]);
+  const [rested, setRested] = useState<SV | undefined>(d0?.rested);
   const [redFlags, setRedFlags] = useState<Record<string, "Ja" | "Nein">>(d0?.redFlags ?? {});
   const [own, setOwn] = useState(d0?.own ?? "");
   const [told, setTold] = useState(d0?.told ?? "");
   const [expect, setExpect] = useState(d0?.expect ?? "");
-  const [pain, setPain] = useState<{ current?: number; maxLoad?: number; afterMaxLoad?: number }>(d0?.pain ?? {});
+  const [pain, setPain] = useState<{ current?: SV; maxLoad?: SV; afterMaxLoad?: SV }>(d0?.pain ?? {});
   const [answers, setAnswers] = useState<Record<string, string>>(d0?.answers ?? {});
   const [notes, setNotes] = useState<Record<string, string>>(d0?.notes ?? {});
   const submitted = useRef(false);
@@ -208,25 +243,42 @@ export default function ErstbogenForm({
     const all = clean(notes);
     const aNotes: Record<string, string> = Object.fromEntries(Object.entries(all).filter(([k]) => /^A\d$/.test(k)));
     const bNotes: Record<string, string> = Object.fromEntries(Object.entries(all).filter(([k]) => !/^A\d$/.test(k)));
-    const complete = pain.current !== undefined && pain.maxLoad !== undefined && pain.afterMaxLoad !== undefined;
-    if (!complete && (pain.current !== undefined || pain.maxLoad !== undefined || pain.afterMaxLoad !== undefined)) {
+    const pc = svMid(pain.current);
+    const pm = svMid(pain.maxLoad);
+    const pa = svMid(pain.afterMaxLoad);
+    const complete = pc !== undefined && pm !== undefined && pa !== undefined;
+    const fmt = (v: SV | undefined) => (Array.isArray(v) ? `${v[0]}–${v[1]}` : `${v}`);
+    if (!complete && (pc !== undefined || pm !== undefined || pa !== undefined)) {
       const parts = [
-        pain.current !== undefined ? `aktuell ${pain.current}` : null,
-        pain.maxLoad !== undefined ? `max. Belastung ${pain.maxLoad}` : null,
-        pain.afterMaxLoad !== undefined ? `danach ${pain.afterMaxLoad}` : null,
+        pain.current !== undefined ? `aktuell ${fmt(pain.current)}` : null,
+        pain.maxLoad !== undefined ? `max. Belastung ${fmt(pain.maxLoad)}` : null,
+        pain.afterMaxLoad !== undefined ? `danach ${fmt(pain.afterMaxLoad)}` : null,
       ].filter(Boolean);
       bNotes[PAIN_NOTE_ID] = [`Schmerzwerte unvollständig: ${parts.join(", ")}`, bNotes[PAIN_NOTE_ID]].filter(Boolean).join(" · ");
     }
-    const m = leadMin.trim() === "" ? undefined : Math.max(0, Math.round(Number(leadMin)));
+    const minutes = parseMinutes(leadMin);
+    const ranges: Record<string, [number, number]> = {};
+    const addRange = (k: string, v: SV | undefined) => {
+      const r = svRange(v);
+      if (r) ranges[k] = r;
+    };
+    addRange("lead", leadValue);
+    addRange("rested", rested);
+    addRange("pain.current", pain.current);
+    addRange("pain.maxLoad", pain.maxLoad);
+    addRange("pain.afterMaxLoad", pain.afterMaxLoad);
+    addRange("leadStartupMin", minutes);
+    goals.filter((g) => g.label.trim()).forEach((g, i) => addRange(`goal${i + 1}`, g.value));
     const intake: IntakeData = {
       duration: duration as IntakeDuration | undefined,
       course: course as IntakeCourse | undefined,
       redFlags,
       leadSymptom: lead.trim() || undefined,
-      leadValue,
-      leadStartupMin: m !== undefined && Number.isFinite(m) ? m : undefined,
-      goals: goals.filter((g) => g.label.trim()).map((g) => ({ label: g.label.trim(), value: g.value })),
-      rested,
+      leadValue: svMid(leadValue),
+      leadStartupMin: svMid(minutes),
+      goals: goals.filter((g) => g.label.trim()).map((g) => ({ label: g.label.trim(), value: svMid(g.value) })),
+      rested: svMid(rested),
+      ...(Object.keys(ranges).length ? { ranges } : {}),
       ownExplanation: own.trim() || undefined,
       toldSoFar: told.trim() || undefined,
       expectation: expect.trim() || undefined,
@@ -241,7 +293,7 @@ export default function ErstbogenForm({
         date: transcribe ? date : today(),
         answers,
         results: evaluatePDDM(answers),
-        painBaseline: complete ? { current: pain.current!, maxLoad: pain.maxLoad!, afterMaxLoad: pain.afterMaxLoad! } : undefined,
+        painBaseline: complete ? { current: pc!, maxLoad: pm!, afterMaxLoad: pa! } : undefined,
         ...(Object.keys(bNotes).length ? { notes: bNotes } : {}),
         ...(transcribe ? { source: "paper" as const } : {}),
       },
@@ -258,6 +310,7 @@ export default function ErstbogenForm({
         <p className="text-xs text-emerald-700 dark:text-emerald-300">
           Wird automatisch zwischengespeichert – Sie können jederzeit aufhören und später weitermachen.
         </p>
+        <p className={sub}>Spanne angeben (z. B. 7–10): erst die eine, dann die andere Zahl antippen.</p>
         {transcribe && (
           <div className="flex items-center gap-2">
             <label htmlFor="eb-date" className={q}>
@@ -303,7 +356,7 @@ export default function ErstbogenForm({
           <Scale value={leadValue} onChange={setLeadValue} ends={T.scales.pain} label="Schmerz im Leitsymptom" />
           <p className={`${q} flex flex-wrap items-center gap-1.5`}>
             {T.leadMinBefore}
-            <input type="number" min={0} inputMode="numeric" value={leadMin} onChange={(e) => setLeadMin(e.target.value)} className="w-16 rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm bg-white dark:bg-slate-900" aria-label="Minuten bis besser" />
+            <input type="text" inputMode="text" placeholder="z. B. 30 oder 30–60" value={leadMin} onChange={(e) => setLeadMin(e.target.value)} className="w-36 rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm bg-white dark:bg-slate-900" aria-label="Minuten bis besser" />
             {T.leadMinAfter}
           </p>
           <Note id="A2" value={notes.A2} onChange={setNote} transcribe={transcribe} />

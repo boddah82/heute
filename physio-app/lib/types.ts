@@ -237,6 +237,11 @@ export interface IntakeData {
   // Alle angekreuzten Bereiche (Mehrfachauswahl). Die Auswertung wird unter
   // dem Bereich gespeichert, der im Vordergrund steht (assessment.regionId).
   regions?: string[];
+  // Spannen, wie sie auf dem Bogen stehen (z. B. Schmerz "7–10"). Gerechnet
+  // wird mit dem Mittelwert; hier bleibt die Angabe erhalten.
+  // Schlüssel: "lead", "goal1".."goal3", "rested", "pain.current",
+  // "pain.maxLoad", "pain.afterMaxLoad", "leadStartupMin".
+  ranges?: Record<string, [number, number]>;
   // Freitext unter den Punkten von Teil A (Schlüssel: "A1".."A6").
   notes?: Record<string, string>;
 }

@@ -115,6 +115,27 @@ export default function HypothesisCard({ assessment }: { assessment: PDDMAssessm
           ...(assessment.intake?.regionOther ? [["Region (andere)", assessment.intake.regionOther]] : []),
           ...Object.entries(assessment.intake?.notes ?? {}).map(([k, v]) => [labels[k] ?? k, v]),
           ...(assessment.notes?.pain ? [["Schmerzwerte", assessment.notes.pain]] : []),
+          ...(assessment.intake?.ranges && Object.keys(assessment.intake.ranges).length
+            ? [[
+                "Spannen laut Bogen (gerechnet wird mit dem Mittelwert)",
+                Object.entries(assessment.intake.ranges)
+                  .map(([k, [a, b]]) => {
+                    const names: Record<string, string> = {
+                      lead: "Schmerz in der Situation",
+                      leadStartupMin: "Minuten bis besser",
+                      rested: "Schlaf",
+                      "pain.current": "Schmerz aktuell",
+                      "pain.maxLoad": "Schmerz max. Belastung",
+                      "pain.afterMaxLoad": "Schmerz danach",
+                      goal1: "Ziel 1",
+                      goal2: "Ziel 2",
+                      goal3: "Ziel 3",
+                    };
+                    return `${names[k] ?? k} ${a}–${b}`;
+                  })
+                  .join(", "),
+              ]]
+            : []),
         ];
         if (items.length === 0) return null;
         return (

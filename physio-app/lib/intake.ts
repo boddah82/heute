@@ -161,16 +161,23 @@ export function buildHypothesis(a: PDDMAssessment): Hypothesis {
   if (intake?.ownExplanation) checkInSession.push(`Eigene Erklärung des Patienten aufgreifen: „${intake.ownExplanation}“`);
   if (intake?.toldSoFar) checkInSession.push(`Bisheriges Label prüfen: Passt „${intake.toldSoFar}“ zu Befund und Tests?`);
 
+  // Wert wie auf dem Bogen: Spanne "7–10" falls angegeben, sonst die Zahl.
+  const shown = (key: string, v: number | undefined) => {
+    const r = intake?.ranges?.[key];
+    return r ? `${r[0]}–${r[1]}` : `${v}`;
+  };
+
   // 7) Satz für den Patienten (Leitsymptom + wichtigstes Ziel)
-  const goal = intake?.goals.find((g) => g.label.trim());
+  const goalIndex = intake?.goals.findIndex((g) => g.label.trim()) ?? -1;
+  const goal = goalIndex >= 0 ? intake?.goals[goalIndex] : undefined;
   let patientSentence: string | undefined;
   if (intake?.leadSymptom || goal) {
     const parts: string[] = [];
     if (intake?.leadSymptom) {
-      parts.push(`Am meisten stört Sie: ${intake.leadSymptom}${intake.leadValue !== undefined ? ` (Schmerz ${intake.leadValue}/10)` : ""}.`);
+      parts.push(`Am meisten stört Sie: ${intake.leadSymptom}${intake.leadValue !== undefined ? ` (Schmerz ${shown("lead", intake.leadValue)}/10)` : ""}.`);
     }
     if (goal) {
-      parts.push(`Ihr wichtigstes Ziel: „${goal.label}“${goal.value !== undefined ? ` – das geht heute mit ${goal.value} von 10` : ""}. Genau daran arbeiten wir.`);
+      parts.push(`Ihr wichtigstes Ziel: „${goal.label}“${goal.value !== undefined ? ` – das geht heute mit ${shown(`goal${goalIndex + 1}`, goal.value)} von 10` : ""}. Genau daran arbeiten wir.`);
     }
     patientSentence = parts.join(" ");
   }

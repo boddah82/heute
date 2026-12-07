@@ -43,9 +43,11 @@ function subtypeLabel(domain: PDDMDomainId, subtype?: "peripheral" | "central_se
 export default function PDDMResultCard({
   assessment,
   onDelete,
+  onEdit,
 }: {
   assessment: PDDMAssessment;
   onDelete?: (id: string) => void;
+  onEdit?: (a: PDDMAssessment) => void;
 }) {
   const relevantDomains = PDDM_DOMAINS.filter((d) => assessment.results[d].status !== "NONE");
   const [printing, setPrinting] = useState(false);
@@ -66,6 +68,11 @@ export default function PDDMResultCard({
           >
             Drucken
           </button>
+          {onEdit && assessment.intake && (
+            <button onClick={() => onEdit(assessment)} className="text-xs text-brand-700 dark:text-brand-300 font-medium">
+              Erstbogen bearbeiten
+            </button>
+          )}
           {onDelete && (
             <button onClick={() => onDelete(assessment.id)} className="text-xs text-slate-400 dark:text-slate-500">
               Löschen

@@ -10,6 +10,7 @@ import {
   usePatientQuestionnaireResults,
   usePatientRecord,
   useLeadSymptoms,
+  applyErstbogenEdit,
 } from "@/lib/storage";
 import RegionSelector from "./RegionSelector";
 import CheckInForm from "./CheckInForm";
@@ -23,6 +24,7 @@ import QuestionnairePanel from "./QuestionnairePanel";
 import ActivityReliability from "./ActivityReliability";
 import LoadProgress from "./LoadProgress";
 import LeadSymptomPanel from "./LeadSymptomPanel";
+import { PDDMAssessment } from "@/lib/types";
 import ErstbogenForm from "./ErstbogenForm";
 import DraftBanner from "./DraftBanner";
 import { draftKeyFor } from "@/lib/erstbogenDraft";
@@ -57,6 +59,7 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
     return best;
   });
   const [pddmMode, setPddmMode] = useState<null | "live" | "paper" | "erstbogen">(null);
+  const [editing, setEditing] = useState<PDDMAssessment | null>(null);
 
   const { entries, updateEntry, deleteEntry, addEntry } = usePatientCheckIns(patientId, regionId);
   const otherRegionIds = usePatientOtherRegionsWithEntries(patientId, regionId);
@@ -128,7 +131,21 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
         ))}
 
       {tab === "pddm" &&
-        (pddmMode === "erstbogen" ? (
+        (editing ? (
+          <ErstbogenForm
+            key={`edit-${editing.id}`}
+            editOf={editing}
+            draftKey={`${draftKeyFor(patientId)}.edit.${editing.id}`}
+            transcribe
+            regionId={regionId}
+            onRegionChange={setRegionId}
+            onCancel={() => setEditing(null)}
+            onSubmit={({ assessment, intake }) => {
+              applyErstbogenEdit(patientId, editing, { ...assessment, source: editing.source ?? assessment.source, intake });
+              setEditing(null);
+            }}
+          />
+        ) : pddmMode === "erstbogen" ? (
           <ErstbogenForm
             draftKey={draftKeyFor(patientId)}
             transcribe
@@ -204,7 +221,15 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
             )}
             {sortedAssessments[0] && <HypothesisCard assessment={sortedAssessments[0]} />}
             {sortedAssessments.map((a) => (
-              <PDDMResultCard key={a.id} assessment={a} onDelete={deleteAssessment} />
+              <PDDMResultCard
+                key={a.id}
+                assessment={a}
+                onDelete={deleteAssessment}
+                onEdit={(x) => {
+                  setRegionId(x.regionId);
+                  setEditing(x);
+                }}
+              />
             ))}
           </div>
         ))}

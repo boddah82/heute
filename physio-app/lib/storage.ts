@@ -766,3 +766,86 @@ export function importIntoNewPatient(name: string, bundle: HistoryBundle): strin
   importPatientRecord(patient.id, bundle);
   return patient.id;
 }
+
+// Gespeicherten Erstbogen nachträglich bearbeiten (Therapeuten-Bereich).
+// Ersetzt die Einschätzung und überschreibt die beim Erstbogen angelegten
+// Verlaufswerte (Leitsymptom, Ziele, Schlaf) am Erstbogen-Datum. Spätere
+// Verlaufseinträge bleiben unverändert.
+export function applyErstbogenEdit(
+  patientId: string,
+  old: PDDMAssessment,
+  next: Omit<PDDMAssessment, "id" | "createdAt">
+) {
+  const rec = getOrCreatePatientRecord(patientId);
+  const now = new Date().toISOString();
+  const oi = old.intake;
+  const ni = next.intake;
+  const dates = new Set([old.date, next.date]);
+
+  const pddm = rec.pddm.map((a) => (a.id === old.id ? { ...a, ...next } : a));
+
+  // Leitsymptom
+  let leadSymptoms = [...(rec.leadSymptoms ?? [])];
+  let leadRatings = [...(rec.leadRatings ?? [])];
+  if (ni?.leadSymptom) {
+    let sym = oi?.leadSymptom ? leadSymptoms.find((s) => s.regionId === old.regionId && s.label === oi.leadSymptom) : undefined;
+    if (sym) {
+      const updated = { ...sym, label: ni.leadSymptom, regionId: next.regionId };
+      leadSymptoms = leadSymptoms.map((s) => (s.id === sym!.id ? updated : s));
+      sym = updated;
+    } else {
+      sym = { id: crypto.randomUUID(), regionId: next.regionId, label: ni.leadSymptom, createdAt: now };
+      leadSymptoms = [sym, ...leadSymptoms];
+    }
+    const sid = sym.id;
+    leadRatings = leadRatings
+      .filter((r) => !(r.symptomId === sid && dates.has(r.date)))
+      .map((r) => (r.symptomId === sid ? { ...r, regionId: next.regionId } : r));
+    if (ni.leadValue !== undefined) {
+      leadRatings = [
+        {
+          id: crypto.randomUUID(),
+          regionId: next.regionId,
+          symptomId: sid,
+          date: next.date,
+          value: ni.leadValue,
+          ...(ni.leadStartupMin !== undefined ? { startupMin: ni.leadStartupMin } : {}),
+          createdAt: now,
+        },
+        ...leadRatings,
+      ];
+    }
+  }
+
+  // Ziele (PSFS): Ziel i des alten Bogens wird zu Ziel i des neuen Bogens.
+  let psfsGoals = [...rec.psfsGoals];
+  let psfsRatings = [...rec.psfsRatings];
+  (ni?.goals ?? []).forEach((g, i) => {
+    const oldLabel = oi?.goals[i]?.label;
+    let goal = oldLabel ? psfsGoals.find((x) => x.regionId === old.regionId && x.label === oldLabel) : undefined;
+    if (goal) {
+      const updated = { ...goal, label: g.label, regionId: next.regionId };
+      psfsGoals = psfsGoals.map((x) => (x.id === goal!.id ? updated : x));
+      goal = updated;
+    } else {
+      goal = { id: crypto.randomUUID(), regionId: next.regionId, label: g.label, createdAt: now };
+      psfsGoals = [goal, ...psfsGoals];
+    }
+    const gid = goal.id;
+    psfsRatings = psfsRatings
+      .filter((r) => !(r.goalId === gid && dates.has(r.date)))
+      .map((r) => (r.goalId === gid ? { ...r, regionId: next.regionId } : r));
+    if (g.value !== undefined) {
+      psfsRatings = [{ id: crypto.randomUUID(), regionId: next.regionId, goalId: gid, date: next.date, value: g.value, createdAt: now }, ...psfsRatings];
+    }
+  });
+
+  // Schlaf
+  let sleep = [...(rec.sleep ?? [])];
+  if (ni?.rested !== undefined || oi?.rested !== undefined) {
+    sleep = sleep.filter((s) => !dates.has(s.date));
+    if (ni?.rested !== undefined) sleep = [{ id: crypto.randomUUID(), date: next.date, rested: ni.rested, createdAt: now }, ...sleep];
+  }
+
+  updatePatientRecord(patientId, { pddm, leadSymptoms, leadRatings, psfsGoals, psfsRatings, sleep });
+}

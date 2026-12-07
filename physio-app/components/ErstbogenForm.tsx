@@ -68,25 +68,42 @@ function ChoiceBetween({
   value?: string | [string, string];
   onChange: (v: string | [string, string] | undefined) => void;
 }) {
+  // Normal: Tippen wählt bzw. ersetzt die Antwort. "Dazwischen" aktivieren,
+  // dann wird die nächste getippte Antwort zusätzlich markiert.
+  const [pairMode, setPairMode] = useState(false);
   function pick(o: string) {
-    if (value === undefined || Array.isArray(value)) return onChange(o);
+    if (pairMode && typeof value === "string" && value !== o) {
+      setPairMode(false);
+      return onChange([value, o].sort((a, b) => options.indexOf(a) - options.indexOf(b)) as [string, string]);
+    }
+    setPairMode(false);
     if (value === o) return onChange(undefined);
-    const pair = [value, o].sort((a, b) => options.indexOf(a) - options.indexOf(b)) as [string, string];
-    onChange(pair);
+    onChange(o);
   }
   const on = (o: string) => (Array.isArray(value) ? value.includes(o) : value === o);
   return (
     <div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 items-center">
         {options.map((o) => (
           <button key={o} type="button" onClick={() => pick(o)} className={chip(on(o))}>
             {o}
           </button>
         ))}
+        {typeof value === "string" && (
+          <button
+            type="button"
+            onClick={() => setPairMode((m) => !m)}
+            className={`text-[11px] px-2 py-1 rounded-md border border-dashed ${
+              pairMode ? "border-brand-700 text-brand-700 dark:border-brand-400 dark:text-brand-300" : "border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            {pairMode ? "zweite Antwort antippen …" : "+ dazwischen"}
+          </button>
+        )}
       </div>
       {Array.isArray(value) && (
         <p className="text-[11px] font-medium text-brand-700 dark:text-brand-300 mt-1">
-          Dazwischen: {value[0]} bis {value[1]} (schwankt)
+          Dazwischen: {value[0]} bis {value[1]} (schwankt) · zum Ändern eine Antwort antippen
         </p>
       )}
     </div>
@@ -94,13 +111,17 @@ function ChoiceBetween({
 }
 
 function Scale({ value, onChange, ends, label }: { value?: SV; onChange: (v: SV | undefined) => void; ends: string[]; label: string }) {
-  // Tippen: eine Zahl wählen. Zweite Zahl tippen: Spanne (z. B. 7–10).
-  // Bei einer Spanne setzt der nächste Tipp wieder eine einzelne Zahl.
+  // Normal: Tippen wählt bzw. ersetzt die Zahl. "Spanne" aktivieren, dann
+  // setzt die nächste getippte Zahl das andere Ende (z. B. 7–10).
+  const [rangeMode, setRangeMode] = useState(false);
   function pick(v: number) {
-    if (value === undefined) return onChange(v);
-    if (Array.isArray(value)) return onChange(v);
+    if (rangeMode && typeof value === "number" && value !== v) {
+      setRangeMode(false);
+      return onChange([Math.min(value, v), Math.max(value, v)]);
+    }
+    setRangeMode(false);
     if (value === v) return onChange(undefined);
-    onChange([Math.min(value, v), Math.max(value, v)]);
+    onChange(v);
   }
   const inRange = (v: number) => (Array.isArray(value) ? v >= value[0] && v <= value[1] : value === v);
   const isEnd = (v: number) => (Array.isArray(value) ? v === value[0] || v === value[1] : value === v);
@@ -124,9 +145,21 @@ function Scale({ value, onChange, ends, label }: { value?: SV; onChange: (v: SV 
           </button>
         ))}
       </div>
-      <div className="flex justify-between mt-0.5">
+      <div className="flex justify-between items-center mt-0.5 gap-2">
         <span className="text-[11px] text-slate-500 dark:text-slate-400">{ends[0]}</span>
-        {Array.isArray(value) && <span className="text-[11px] font-medium text-brand-700 dark:text-brand-300">Spanne {value[0]}–{value[1]}</span>}
+        {Array.isArray(value) ? (
+          <span className="text-[11px] font-medium text-brand-700 dark:text-brand-300">Spanne {value[0]}–{value[1]}</span>
+        ) : typeof value === "number" ? (
+          <button
+            type="button"
+            onClick={() => setRangeMode((m) => !m)}
+            className={`text-[11px] px-2 py-0.5 rounded-md border border-dashed ${
+              rangeMode ? "border-brand-700 text-brand-700 dark:border-brand-400 dark:text-brand-300" : "border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400"
+            }`}
+          >
+            {rangeMode ? "zweite Zahl antippen …" : "+ Spanne"}
+          </button>
+        ) : null}
         <span className="text-[11px] text-slate-500 dark:text-slate-400">{ends[1]}</span>
       </div>
     </div>
@@ -146,6 +179,51 @@ function Note({ id, value, onChange, transcribe }: { id: string; value?: string;
       className="w-full rounded-md border border-dashed border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 resize-y"
     />
   );
+}
+
+// Gespeicherten Bogen zurück in Formular-Daten übersetzen (zum Bearbeiten).
+function fromAssessment(a: PDDMAssessment): DraftData {
+  const i = a.intake;
+  const r = i?.ranges ?? {};
+  const sv = (key: string, v: number | undefined): SV | undefined => r[key] ?? v;
+  const painSrc = i?.pain ?? a.painBaseline;
+  const answers: Record<string, string | [string, string]> = { ...a.answers };
+  for (const [k, pair] of Object.entries(a.between ?? {})) answers[k] = pair;
+  const notes: Record<string, string> = { ...(a.notes ?? {}), ...(i?.notes ?? {}) };
+  if (notes[PAIN_NOTE_ID]) {
+    // automatisch erzeugten Teil "Schmerzwerte unvollständig: …" nicht doppelt übernehmen
+    const rest = notes[PAIN_NOTE_ID].replace(/^Schmerzwerte unvollständig: [^·]*(· )?/, "").trim();
+    if (rest) notes[PAIN_NOTE_ID] = rest;
+    else delete notes[PAIN_NOTE_ID];
+  }
+  const goals: { label: string; value?: SV }[] = (i?.goals ?? []).map((g, idx) => ({ label: g.label, value: sv(`goal${idx + 1}`, g.value) }));
+  while (goals.length < 3) goals.push({ label: "" });
+  const minRange = r["leadStartupMin"];
+  return {
+    regionId: a.regionId,
+    date: a.date,
+    regionOther: i?.regionOther ?? "",
+    selected: i?.regions ?? [],
+    duration: i?.duration,
+    course: i?.course,
+    lead: i?.leadSymptom ?? "",
+    leadValue: sv("lead", i?.leadValue),
+    leadMin: minRange ? `${minRange[0]}-${minRange[1]}` : i?.leadStartupMin !== undefined ? String(i.leadStartupMin) : "",
+    goals,
+    rested: sv("rested", i?.rested),
+    redFlags: i?.redFlags ?? {},
+    own: i?.ownExplanation ?? "",
+    told: i?.toldSoFar ?? "",
+    expect: i?.expectation ?? "",
+    meds: i?.medications ?? "",
+    pain: {
+      current: sv("pain.current", painSrc?.current),
+      maxLoad: sv("pain.maxLoad", painSrc?.maxLoad),
+      afterMaxLoad: sv("pain.afterMaxLoad", painSrc?.afterMaxLoad),
+    },
+    answers,
+    notes,
+  };
 }
 
 export interface ErstbogenResult {
@@ -204,7 +282,10 @@ export default function ErstbogenForm({
   onSubmit,
   onCancel,
   draftKey,
+  editOf,
 }: {
+  // Gespeicherten Bogen bearbeiten: Formular startet mit dessen Werten.
+  editOf?: PDDMAssessment;
   // Speicherort für den automatischen Entwurf (siehe lib/erstbogenDraft.ts).
   draftKey: string;
   regionId: string;
@@ -214,7 +295,7 @@ export default function ErstbogenForm({
   onCancel: () => void;
 }) {
   // Entwurf einmalig beim Öffnen laden (Formular wird nur im Browser gezeigt).
-  const [d0] = useState<DraftData | undefined>(() => (typeof window !== "undefined" ? loadDraft<DraftData>(draftKey)?.data : undefined));
+  const [d0] = useState<DraftData | undefined>(() => (typeof window !== "undefined" ? loadDraft<DraftData>(draftKey)?.data : undefined) ?? (editOf ? fromAssessment(editOf) : undefined));
   const [date, setDate] = useState(d0?.date ?? today());
   const [regionOther, setRegionOther] = useState(d0?.regionOther ?? "");
   const [selected, setSelected] = useState<string[]>(d0?.selected ?? []);
@@ -338,6 +419,7 @@ export default function ErstbogenForm({
       toldSoFar: told.trim() || undefined,
       expectation: expect.trim() || undefined,
       medications: meds.trim() || undefined,
+      ...(pc !== undefined || pm !== undefined || pa !== undefined ? { pain: { current: pc, maxLoad: pm, afterMaxLoad: pa } } : {}),
       regionOther: regionOther.trim() || undefined,
       ...(selected.length ? { regions: selected } : {}),
       ...(Object.keys(aNotes).length ? { notes: aNotes } : {}),
@@ -363,11 +445,12 @@ export default function ErstbogenForm({
     <form onSubmit={submit} className="space-y-4">
       <div className={box}>
         <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{T.title}</p>
+        {editOf && <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Bearbeiten des gespeicherten Bogens</p>}
         <p className={sub}>{transcribe ? "Papierbogen Punkt für Punkt übertragen. Leer lassen, was nicht ausgefüllt ist." : T.subtitle}</p>
         <p className="text-xs text-emerald-700 dark:text-emerald-300">
           Wird automatisch zwischengespeichert – Sie können jederzeit aufhören und später weitermachen.
         </p>
-        <p className={sub}>Spanne angeben (z. B. 7–10) oder zwischen zwei Antworten angekreuzt: erst die eine, dann die andere antippen.</p>
+        <p className={sub}>Spanne (z. B. 7–10) oder zwischen zwei Antworten angekreuzt: erst eine wählen, dann „+ Spanne“ bzw. „+ dazwischen“ und die zweite antippen.</p>
         {transcribe && (
           <div className="flex items-center gap-2">
             <label htmlFor="eb-date" className={q}>
@@ -563,7 +646,7 @@ export default function ErstbogenForm({
       )}
       <div className="flex gap-2">
         <button type="submit" className="flex-1 rounded-lg bg-brand-700 text-white font-semibold py-2.5 text-sm hover:bg-brand-800 transition">
-          {transcribe ? "Übertragen & auswerten" : "Fertig – speichern"}
+          {editOf ? "Änderungen speichern & neu auswerten" : transcribe ? "Übertragen & auswerten" : "Fertig – speichern"}
         </button>
         <button type="button" onClick={onCancel} className="rounded-lg px-3 text-sm text-slate-500 dark:text-slate-400">
           Abbrechen

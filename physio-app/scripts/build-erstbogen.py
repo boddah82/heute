@@ -93,6 +93,7 @@ td.yn{{width:36mm;white-space:nowrap}} td.yn .opts{{gap:5mm}}
 <h2>{e(T["partA"])}</h2>
 <h3>{e(T["where"])}</h3>
 <div class="opts">{boxes(region_labels)}<span class="opt"><span class="cb"></span>{e(T["other"])} <span class="fill" style="min-width:35mm"></span></span></div>
+<p style="margin:1.5mm 0 0">{e(T["wherePrimary"])} <span class="fill" style="min-width:55mm"></span></p>
 <div class="q"><p><b>{e(T["since"])}</b></p><div class="opts">{boxes(T["sinceOptions"])}</div></div>
 <div class="q"><p><b>{e(T["course"])}</b></p><div class="opts">{boxes(T["courseOptions"])}</div></div>
 

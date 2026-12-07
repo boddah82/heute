@@ -4,12 +4,22 @@
   "subtitle": "Bitte vor dem ersten Termin ausfüllen · Dauer etwa 10 Minuten",
   "intro": "Es gibt kein Richtig oder Falsch. Wählen Sie, was am ehesten passt – wenn Sie unsicher sind, lassen Sie es leer oder schreiben Sie es dazu. Anmerkungen sind ausdrücklich erwünscht.",
   "partA": "Teil A · Ihre Beschwerden",
-  "where": "1. Wo haben Sie Beschwerden?",
+  "where": "1. Wo haben Sie Beschwerden? (mehrere möglich)",
   "other": "andere:",
+  "wherePrimary": "Falls mehrere: Welcher Bereich steht im Vordergrund?",
   "since": "Seit wann?",
-  "sinceOptions": ["unter 6 Wochen", "6 Wochen bis 3 Monate", "über 3 Monate"],
+  "sinceOptions": [
+    "unter 6 Wochen",
+    "6 Wochen bis 3 Monate",
+    "über 3 Monate"
+  ],
   "course": "In den letzten 2 Wochen ist es eher …",
-  "courseOptions": ["besser", "gleich", "schlechter", "wechselnd"],
+  "courseOptions": [
+    "besser",
+    "gleich",
+    "schlechter",
+    "wechselnd"
+  ],
   "leadTitle": "2. Was stört Sie im Alltag am meisten?",
   "leadSub": "Eine Situation, z. B. „erste Schritte morgens“, „nach 30 Minuten Sitzen“, „Tasse greifen“.",
   "leadPain": "Wie stark ist der Schmerz in dieser Situation?",
@@ -38,9 +48,18 @@
   },
   "finalQ": "Sonst noch etwas, das wir wissen sollten?",
   "scales": {
-    "pain": ["kein Schmerz", "stärkster Schmerz"],
-    "goal": ["geht gar nicht", "wie vor den Beschwerden"],
-    "sleep": ["gar nicht erholt", "voll erholt"]
+    "pain": [
+      "kein Schmerz",
+      "stärkster Schmerz"
+    ],
+    "goal": [
+      "geht gar nicht",
+      "wie vor den Beschwerden"
+    ],
+    "sleep": [
+      "gar nicht erholt",
+      "voll erholt"
+    ]
   },
   "footer": "Teil B enthält die Fragen der Bereichs-Einschätzung nach dem PDDM-Modell (Pain and Disability Drivers Management), wortgleich wie in der App. Der Bogen ersetzt keine ärztliche Untersuchung. Ihre Angaben werden vertraulich behandelt."
 }

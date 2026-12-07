@@ -234,6 +234,9 @@ export interface IntakeData {
   toldSoFar?: string; // "Was hat man Ihnen bisher dazu gesagt?"
   expectation?: string; // "Was erhoffen Sie sich von der Behandlung?"
   regionOther?: string; // "andere:" bei der Frage "Wo haben Sie Beschwerden?"
+  // Alle angekreuzten Bereiche (Mehrfachauswahl). Die Auswertung wird unter
+  // dem Bereich gespeichert, der im Vordergrund steht (assessment.regionId).
+  regions?: string[];
   // Freitext unter den Punkten von Teil A (Schlüssel: "A1".."A6").
   notes?: Record<string, string>;
 }

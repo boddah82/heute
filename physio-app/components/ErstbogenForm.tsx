@@ -107,6 +107,16 @@ export default function ErstbogenForm({
 }) {
   const [date, setDate] = useState(today());
   const [regionOther, setRegionOther] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+
+  // Mehrfachauswahl wie auf dem Zettel. Der Bereich "im Vordergrund" ist der,
+  // unter dem gespeichert wird (regionId); er muss angekreuzt sein.
+  function toggleRegion(id: string) {
+    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+    setSelected(next);
+    if (next.length > 0 && !next.includes(regionId)) onRegionChange(next[0]);
+    if (next.length === 1) onRegionChange(next[0]);
+  }
   const [duration, setDuration] = useState<string>();
   const [course, setCourse] = useState<string>();
   const [lead, setLead] = useState("");
@@ -159,6 +169,7 @@ export default function ErstbogenForm({
       toldSoFar: told.trim() || undefined,
       expectation: expect.trim() || undefined,
       regionOther: regionOther.trim() || undefined,
+      ...(selected.length ? { regions: selected } : {}),
       ...(Object.keys(aNotes).length ? { notes: aNotes } : {}),
     };
     onSubmit({
@@ -201,15 +212,30 @@ export default function ErstbogenForm({
           <p className={h3}>{T.where}</p>
           <div className="flex flex-wrap gap-2">
             {regionOptions.map((r) => (
-              <button key={r.id} type="button" onClick={() => onRegionChange(r.id)} className={chip(regionId === r.id)}>
+              <button key={r.id} type="button" aria-pressed={selected.includes(r.id)} onClick={() => toggleRegion(r.id)} className={chip(selected.includes(r.id))}>
+                {selected.includes(r.id) ? "✓ " : ""}
                 {r.label}
               </button>
             ))}
-            <button type="button" onClick={() => onRegionChange("individuell")} className={chip(regionId === "individuell")}>
+            <button type="button" aria-pressed={selected.includes("individuell")} onClick={() => toggleRegion("individuell")} className={chip(selected.includes("individuell"))}>
+              {selected.includes("individuell") ? "✓ " : ""}
               {T.other}
             </button>
           </div>
-          {regionId === "individuell" && <input className={input} value={regionOther} onChange={(e) => setRegionOther(e.target.value)} placeholder="Wo genau?" aria-label="andere Region" />}
+          {selected.includes("individuell") && <input className={input} value={regionOther} onChange={(e) => setRegionOther(e.target.value)} placeholder="Wo genau?" aria-label="andere Region" />}
+          {selected.length > 1 && (
+            <div className="space-y-1.5 rounded-md bg-slate-50 dark:bg-slate-900 p-2.5">
+              <p className={q}>{T.wherePrimary}</p>
+              <div className="flex flex-wrap gap-2">
+                {selected.map((id) => (
+                  <button key={id} type="button" onClick={() => onRegionChange(id)} className={chip(regionId === id)}>
+                    {id === "individuell" ? regionOther.trim() || "andere" : REGIONS.find((r) => r.id === id)?.label}
+                  </button>
+                ))}
+              </div>
+              <p className={sub}>Die Auswertung wird unter diesem Bereich gespeichert.</p>
+            </div>
+          )}
           <p className={q}>{T.since}</p>
           <Choice options={T.sinceOptions} value={duration} onChange={setDuration} />
           <p className={q}>{T.course}</p>

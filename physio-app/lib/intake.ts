@@ -183,6 +183,12 @@ export function buildHypothesis(a: PDDMAssessment): Hypothesis {
   if (intake?.duration === "unter 6 Wochen" && mech) {
     hints.push("Frische Beschwerden: Heilung und Schutz haben anfangs mehr Gewicht, Steigerung vorsichtiger.");
   }
+  const regionCount = (intake?.regions ?? []).length;
+  if (regionCount >= 3) {
+    hints.push(
+      `Beschwerden an ${regionCount} Bereichen angekreuzt: an ausgebreiteten Schmerz bzw. Sensibilisierung denken (mit B2 „Ausbreitung“ abgleichen), aber jeden Bereich auch einzeln befragen.`
+    );
+  }
   if (intake?.course === "schlechter") hints.push("Verlauf laut Patient zunehmend – Ursache erfragen (Belastung, Schlaf, Stress, neue Symptome?).");
 
   return { safetyFlags, painDrivers, mainDriver, amplifiers, approach, nextSteps, checkInSession, patientSentence, notes: hints };

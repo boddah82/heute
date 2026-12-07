@@ -2,6 +2,7 @@
 
 import { PDDMAssessment } from "@/lib/types";
 import { buildHypothesis, domainLabel } from "@/lib/intake";
+import { getRegion } from "@/lib/regions";
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -23,6 +24,18 @@ export default function HypothesisCard({ assessment }: { assessment: PDDMAssessm
           Aus {assessment.intake ? "Erstbogen und " : ""}PDDM vom {formatDate(assessment.date)} · Vorschlag zum Prüfen im Termin
         </p>
       </div>
+
+      {(assessment.intake?.regions?.length ?? 0) > 0 && (
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          <span className="font-medium">Beschwerden angekreuzt:</span>{" "}
+          {assessment
+            .intake!.regions!.map((id) =>
+              id === "individuell" ? `andere${assessment.intake?.regionOther ? `: ${assessment.intake.regionOther}` : ""}` : getRegion(id).label
+            )
+            .join(", ")}
+          {" "}· im Vordergrund: {getRegion(assessment.regionId).label}
+        </p>
+      )}
 
       {h.safetyFlags.length > 0 && (
         <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-3 space-y-1">

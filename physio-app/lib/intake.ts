@@ -27,6 +27,10 @@ export const COURSE_OPTIONS = ["besser", "gleich", "schlechter", "wechselnd"] as
 // Arbeitshypothese
 // ---------------------------------------------------------------------------
 
+export function answerSeverity(v: string | undefined): number {
+  return level(v);
+}
+
 function level(v: string | undefined): number {
   if (v === "Oft" || v === "Stimmt völlig" || v === "Sehr stark" || v === "Fast immer" || v === "Hoch" || v === "0–1 Tag") return 2;
   if (v === "Manchmal" || v === "Teils-teils" || v === "Mäßig" || v === "2–3 Tage") return 1;

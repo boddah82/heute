@@ -5,7 +5,7 @@ import { clearDraft, loadDraft, saveDraft } from "@/lib/erstbogenDraft";
 import T from "@/lib/erstbogen.json";
 import { IntakeCourse, IntakeData, IntakeDuration, PDDMAssessment } from "@/lib/types";
 import { PDDM_QUESTIONS, PDDM_DOMAINS, PDDM_DOMAIN_HINTS, PDDM_GENERAL_NOTE_ID, evaluatePDDM } from "@/lib/pddm";
-import { RED_FLAG_QUESTIONS } from "@/lib/intake";
+import { RED_FLAG_QUESTIONS, answerSeverity } from "@/lib/intake";
 import { REGIONS } from "@/lib/regions";
 
 // Erstbogen ("Fragebogen zu Ihren Beschwerden") als EINE Maske, Punkt für
@@ -53,6 +53,42 @@ function Choice({ options, value, onChange }: { options: readonly string[]; valu
           {o}
         </button>
       ))}
+    </div>
+  );
+}
+
+// Wie Choice, aber zwei Antworten markierbar ("dazwischen / schwankt"):
+// zweite Antwort antippen = beide markiert; nächster Tipp = wieder eine.
+function ChoiceBetween({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly string[];
+  value?: string | [string, string];
+  onChange: (v: string | [string, string] | undefined) => void;
+}) {
+  function pick(o: string) {
+    if (value === undefined || Array.isArray(value)) return onChange(o);
+    if (value === o) return onChange(undefined);
+    const pair = [value, o].sort((a, b) => options.indexOf(a) - options.indexOf(b)) as [string, string];
+    onChange(pair);
+  }
+  const on = (o: string) => (Array.isArray(value) ? value.includes(o) : value === o);
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <button key={o} type="button" onClick={() => pick(o)} className={chip(on(o))}>
+            {o}
+          </button>
+        ))}
+      </div>
+      {Array.isArray(value) && (
+        <p className="text-[11px] font-medium text-brand-700 dark:text-brand-300 mt-1">
+          Dazwischen: {value[0]} bis {value[1]} (schwankt)
+        </p>
+      )}
     </div>
   );
 }
@@ -156,7 +192,7 @@ interface DraftData {
   told: string;
   expect: string;
   pain: { current?: SV; maxLoad?: SV; afterMaxLoad?: SV };
-  answers: Record<string, string>;
+  answers: Record<string, string | [string, string]>;
   notes: Record<string, string>;
 }
 
@@ -193,7 +229,7 @@ export default function ErstbogenForm({
   const [told, setTold] = useState(d0?.told ?? "");
   const [expect, setExpect] = useState(d0?.expect ?? "");
   const [pain, setPain] = useState<{ current?: SV; maxLoad?: SV; afterMaxLoad?: SV }>(d0?.pain ?? {});
-  const [answers, setAnswers] = useState<Record<string, string>>(d0?.answers ?? {});
+  const [answers, setAnswers] = useState<Record<string, string | [string, string]>>(d0?.answers ?? {});
   const [notes, setNotes] = useState<Record<string, string>>(d0?.notes ?? {});
   const submitted = useRef(false);
   const firstRun = useRef(true);
@@ -228,7 +264,13 @@ export default function ErstbogenForm({
   }
 
   const setNote = (id: string, v: string) => setNotes((p) => ({ ...p, [id]: v }));
-  const setAnswer = (id: string, v: string) => setAnswers((p) => (p[id] === v ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)) : { ...p, [id]: v }));
+  const setAnswer = (id: string, v: string | [string, string] | undefined) =>
+    setAnswers((p) => {
+      const n = { ...p };
+      if (v === undefined) delete n[id];
+      else n[id] = v;
+      return n;
+    });
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -243,6 +285,17 @@ export default function ErstbogenForm({
     const all = clean(notes);
     const aNotes: Record<string, string> = Object.fromEntries(Object.entries(all).filter(([k]) => /^A\d$/.test(k)));
     const bNotes: Record<string, string> = Object.fromEntries(Object.entries(all).filter(([k]) => !/^A\d$/.test(k)));
+    // "Zwischen zwei Antworten": für die Auswertung zählt die auffälligere.
+    const flatAnswers: Record<string, string> = {};
+    const between: Record<string, [string, string]> = {};
+    for (const [k, v] of Object.entries(answers)) {
+      if (Array.isArray(v)) {
+        between[k] = v;
+        flatAnswers[k] = answerSeverity(v[1]) >= answerSeverity(v[0]) ? v[1] : v[0];
+      } else if (v.trim()) {
+        flatAnswers[k] = v;
+      }
+    }
     const pc = svMid(pain.current);
     const pm = svMid(pain.maxLoad);
     const pa = svMid(pain.afterMaxLoad);
@@ -291,8 +344,9 @@ export default function ErstbogenForm({
       assessment: {
         regionId,
         date: transcribe ? date : today(),
-        answers,
-        results: evaluatePDDM(answers),
+        answers: flatAnswers,
+        results: evaluatePDDM(flatAnswers),
+        ...(Object.keys(between).length ? { between } : {}),
         painBaseline: complete ? { current: pc!, maxLoad: pm!, afterMaxLoad: pa! } : undefined,
         ...(Object.keys(bNotes).length ? { notes: bNotes } : {}),
         ...(transcribe ? { source: "paper" as const } : {}),
@@ -310,7 +364,7 @@ export default function ErstbogenForm({
         <p className="text-xs text-emerald-700 dark:text-emerald-300">
           Wird automatisch zwischengespeichert – Sie können jederzeit aufhören und später weitermachen.
         </p>
-        <p className={sub}>Spanne angeben (z. B. 7–10): erst die eine, dann die andere Zahl antippen.</p>
+        <p className={sub}>Spanne angeben (z. B. 7–10) oder zwischen zwei Antworten angekreuzt: erst die eine, dann die andere antippen.</p>
         {transcribe && (
           <div className="flex items-center gap-2">
             <label htmlFor="eb-date" className={q}>
@@ -465,10 +519,14 @@ export default function ErstbogenForm({
                 </p>
                 {x.hint && <p className="text-xs italic text-slate-500 dark:text-slate-400">{x.hint}</p>}
                 {x.type === "text" ? (
-                  <textarea rows={2} className={input} value={answers[x.id] ?? ""} onChange={(e) => setAnswers((p) => ({ ...p, [x.id]: e.target.value }))} aria-label={x.text} />
+                  <textarea rows={2} className={input} value={typeof answers[x.id] === "string" ? (answers[x.id] as string) : ""} onChange={(e) => setAnswer(x.id, e.target.value)} aria-label={x.text} />
                 ) : (
                   <>
-                    <Choice options={x.type === "boolean" ? ["Ja", "Nein"] : (x.scaleLabels ?? [])} value={answers[x.id]} onChange={(v) => setAnswer(x.id, v ?? answers[x.id])} />
+                    {x.type === "boolean" ? (
+                      <Choice options={["Ja", "Nein"]} value={answers[x.id] as string | undefined} onChange={(v) => setAnswer(x.id, v)} />
+                    ) : (
+                      <ChoiceBetween options={x.scaleLabels ?? []} value={answers[x.id]} onChange={(v) => setAnswer(x.id, v)} />
+                    )}
                     <Note id={x.id} value={notes[x.id]} onChange={setNote} transcribe={transcribe} />
                   </>
                 )}

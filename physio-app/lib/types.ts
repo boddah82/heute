@@ -78,6 +78,10 @@ export interface PDDMAssessment {
   // Zusatzangaben aus dem Erstbogen (Teil A), falls über "Erstbogen
   // übertragen" erfasst. Fehlt bei reinen PDDM-Einschätzungen.
   intake?: IntakeData;
+  // Zwischen zwei Antworten angekreuzt ("schwankt"), z. B. Mäßig + Sehr
+  // stark. In answers steht dann die auffälligere der beiden (zählt für die
+  // Auswertung, weil sie zeitweise zutrifft).
+  between?: Record<string, [string, string]>;
   // Freie Anmerkungen des Patienten je Frage (Schlüssel = Frage-ID), z. B.
   // handschriftliche Randnotizen auf dem Papierbogen. Fließen bewusst nicht
   // in die A/B-Einordnung ein, werden nur zur Einordnung angezeigt.

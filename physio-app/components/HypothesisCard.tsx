@@ -3,6 +3,7 @@
 import { PDDMAssessment } from "@/lib/types";
 import { buildHypothesis, domainLabel } from "@/lib/intake";
 import { getRegion } from "@/lib/regions";
+import { PDDM_QUESTIONS } from "@/lib/pddm";
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -115,6 +116,14 @@ export default function HypothesisCard({ assessment }: { assessment: PDDMAssessm
           ...(assessment.intake?.regionOther ? [["Region (andere)", assessment.intake.regionOther]] : []),
           ...Object.entries(assessment.intake?.notes ?? {}).map(([k, v]) => [labels[k] ?? k, v]),
           ...(assessment.notes?.pain ? [["Schmerzwerte", assessment.notes.pain]] : []),
+          ...(assessment.between && Object.keys(assessment.between).length
+            ? [[
+                "Zwischen zwei Antworten angekreuzt (gewertet wird die auffälligere)",
+                Object.entries(assessment.between)
+                  .map(([id, [a, b]]) => `${PDDM_QUESTIONS.find((x) => x.id === id)?.text ?? id} → ${a} bis ${b}`)
+                  .join(" · "),
+              ]]
+            : []),
           ...(assessment.intake?.ranges && Object.keys(assessment.intake.ranges).length
             ? [[
                 "Spannen laut Bogen (gerechnet wird mit dem Mittelwert)",

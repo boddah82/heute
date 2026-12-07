@@ -114,7 +114,7 @@ export default function PDDMResultCard({
         {PDDM_DOMAINS.map((domain) => {
           const result = assessment.results[domain];
           const sub = subtypeLabel(domain, result.subtype);
-          const reasons = result.status !== "NONE" ? explainDomain(domain, assessment.answers) : [];
+          const reasons = result.status !== "NONE" ? explainDomain(domain, assessment.answers, assessment.between) : [];
           return (
             <div key={domain} className="flex items-start justify-between gap-3 text-sm">
               <div>

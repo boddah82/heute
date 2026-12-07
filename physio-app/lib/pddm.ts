@@ -309,10 +309,14 @@ function isFlaggedAnswer(question: PDDMQuestion, value: string): boolean {
 // Liefert die konkreten Antworten, die den Domänen-Befund ausgelöst haben –
 // für die Anzeige "weil: ..." in der Auswertung, damit nachvollziehbar ist,
 // worauf sich A/B stützt, statt nur das Label zu zeigen.
-export function explainDomain(domain: PDDMDomainId, answers: Record<string, string>): { text: string; value: string }[] {
+export function explainDomain(
+  domain: PDDMDomainId,
+  answers: Record<string, string>,
+  between?: Record<string, [string, string]>
+): { text: string; value: string }[] {
   const reasons = PDDM_QUESTIONS.filter((q) => q.domain === domain && q.type !== "text")
     .filter((q) => answers[q.id] !== undefined && isFlaggedAnswer(q, answers[q.id]))
-    .map((q) => ({ text: q.text, value: answers[q.id] }));
+    .map((q) => ({ text: q.text, value: between?.[q.id] ? `${between[q.id][0]} bis ${between[q.id][1]} (schwankt)` : answers[q.id] }));
 
   // Nozizeptiv-B entsteht gerade dadurch, dass keine der vier Fragen mit
   // "Ja" beantwortet wurde – dann ist die Liste sonst leer, obwohl es eine

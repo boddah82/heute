@@ -55,7 +55,7 @@ export default function PDDMResultPrintable({ assessment }: { assessment: PDDMAs
           {PDDM_DOMAINS.map((domain) => {
             const result = assessment.results[domain];
             const sub = subtypeLabel(domain, result.subtype);
-            const reasons = result.status !== "NONE" ? explainDomain(domain, assessment.answers) : [];
+            const reasons = result.status !== "NONE" ? explainDomain(domain, assessment.answers, assessment.between) : [];
             return (
               <tr key={domain} className="border-t border-black/20 align-top">
                 <td className="py-2 pr-2 font-medium">{PDDM_DOMAIN_LABELS[domain]}</td>

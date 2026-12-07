@@ -32,6 +32,9 @@ red_flags = re.findall(r'\{ id: "(\w+)", text: "([^"]*)" \}', intake)
 region_labels = [l for l in re.findall(r'label: "([^"]*)"', regions) if l != "Individuell"]
 
 e = html.escape
+def rich(t):
+    # nur <b>…</b> zulassen, alles andere escapen
+    return e(t).replace("&lt;b&gt;", "<b>").replace("&lt;/b&gt;", "</b>")
 def boxes(labels):
     return "".join(f'<span class="opt"><span class="cb"></span>{e(l)}</span>' for l in labels)
 def scale(left, right):
@@ -88,12 +91,11 @@ td.yn{{width:36mm;white-space:nowrap}} td.yn .opts{{gap:5mm}}
 <div class="top"><div><h1>{e(T["title"])}</h1>
 <p class="sub" style="margin-top:1mm">{e(T["subtitle"])}</p></div>
 <div class="meta">Name: <span class="fill"></span><br>Datum: <span class="fill"></span></div></div>
-<div class="intro">{e(T["intro"])} Bei Zahlen bitte eine Zahl einkreisen.</div>
+<div class="intro">{rich(T["intro"])}</div>
 
 <h2>{e(T["partA"])}</h2>
 <h3>{e(T["where"])}</h3>
 <div class="opts">{boxes(region_labels)}<span class="opt"><span class="cb"></span>{e(T["other"])} <span class="fill" style="min-width:35mm"></span></span></div>
-<p style="margin:1.5mm 0 0">{e(T["wherePrimary"])} <span class="fill" style="min-width:55mm"></span></p>
 <div class="q"><p><b>{e(T["since"])}</b></p><div class="opts">{boxes(T["sinceOptions"])}</div></div>
 <div class="q"><p><b>{e(T["course"])}</b></p><div class="opts">{boxes(T["courseOptions"])}</div></div>
 
@@ -104,7 +106,7 @@ td.yn{{width:36mm;white-space:nowrap}} td.yn .opts{{gap:5mm}}
 <p>{e(T["leadMinBefore"])} <span class="fill" style="min-width:18mm"></span> {e(T["leadMinAfter"])}</p>
 
 <h3>{e(T["goalsTitle"])}</h3>
-<p class="sub">{e(T["goalsSub"])}</p>
+<p class="sub">{rich(T["goalsSub"])}</p>
 {goals}
 
 <h3>{e(T["sleepTitle"])}</h3>
@@ -120,9 +122,9 @@ td.yn{{width:36mm;white-space:nowrap}} td.yn .opts{{gap:5mm}}
 <div class="q"><p>{e(T["viewExpect"])}</p>{line()}</div>
 
 <h2>{e(T["partB"])}</h2>
-<div class="q"><p>{e(T["painCurrent"])}</p>{scale(*T["scales"]["pain"])}</div>
-<div class="q"><p>{e(T["painMax"])}</p>{scale(*T["scales"]["pain"])}</div>
-<div class="q"><p>{e(T["painAfter"])}</p>{scale(*T["scales"]["pain"])}</div>
+<div class="q"><p>{rich(T["painCurrent"])}</p>{scale(*T["scales"]["pain"])}</div>
+<div class="q"><p>{rich(T["painMax"])}</p>{scale(*T["scales"]["pain"])}</div>
+<div class="q"><p>{rich(T["painAfter"])}</p>{scale(*T["scales"]["pain"])}</div>
 {"".join(partB)}
 
 <h3>{e(T["finalQ"])}</h3>{line()}{line()}{line()}

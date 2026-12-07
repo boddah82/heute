@@ -33,7 +33,7 @@ export default function HypothesisCard({ assessment }: { assessment: PDDMAssessm
               id === "individuell" ? `andere${assessment.intake?.regionOther ? `: ${assessment.intake.regionOther}` : ""}` : getRegion(id).label
             )
             .join(", ")}
-          {" "}· im Vordergrund: {getRegion(assessment.regionId).label}
+          {" "}· gespeichert unter: {getRegion(assessment.regionId).label}
         </p>
       )}
 

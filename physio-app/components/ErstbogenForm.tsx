@@ -17,6 +17,17 @@ import { REGIONS } from "@/lib/regions";
 
 export const PAIN_NOTE_ID = "pain";
 
+// Texte aus erstbogen.json dürfen <b>…</b> enthalten (wie auf dem Papier fett).
+function Rich({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(<b>.*?<\/b>)/g).map((part, i) =>
+        part.startsWith("<b>") ? <strong key={i}>{part.slice(3, -4)}</strong> : <span key={i}>{part}</span>
+      )}
+    </>
+  );
+}
+
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -172,12 +183,12 @@ export default function ErstbogenForm({
     });
   }, [draftKey, regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested, redFlags, own, told, expect, pain, answers, notes]);
 
-  // Mehrfachauswahl wie auf dem Zettel. Der Bereich "im Vordergrund" ist der,
-  // unter dem gespeichert wird (regionId); er muss angekreuzt sein.
+  // Mehrfachauswahl wie auf dem Zettel. Gespeichert wird die Auswertung unter
+  // dem Bereich, der oben in der App gewählt ist; ist genau ein Bereich
+  // angekreuzt, wird dieser automatisch gewählt. Keine Zusatzfrage im Bogen.
   function toggleRegion(id: string) {
     const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
     setSelected(next);
-    if (next.length > 0 && !next.includes(regionId)) onRegionChange(next[0]);
     if (next.length === 1) onRegionChange(next[0]);
   }
 
@@ -255,7 +266,7 @@ export default function ErstbogenForm({
             <input id="eb-date" type="date" value={date} max={today()} required onChange={(e) => setDate(e.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm bg-white dark:bg-slate-900" />
           </div>
         )}
-        {!transcribe && <p className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 rounded-md p-2.5">{T.intro}</p>}
+        {!transcribe && <p className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 rounded-md p-2.5"><Rich text={T.intro} /></p>}
       </div>
 
       {/* ------------------------- Teil A ------------------------- */}
@@ -277,19 +288,6 @@ export default function ErstbogenForm({
             </button>
           </div>
           {selected.includes("individuell") && <input className={input} value={regionOther} onChange={(e) => setRegionOther(e.target.value)} placeholder="Wo genau?" aria-label="andere Region" />}
-          {selected.length > 1 && (
-            <div className="space-y-1.5 rounded-md bg-slate-50 dark:bg-slate-900 p-2.5">
-              <p className={q}>{T.wherePrimary}</p>
-              <div className="flex flex-wrap gap-2">
-                {selected.map((id) => (
-                  <button key={id} type="button" onClick={() => onRegionChange(id)} className={chip(regionId === id)}>
-                    {id === "individuell" ? regionOther.trim() || "andere" : REGIONS.find((r) => r.id === id)?.label}
-                  </button>
-                ))}
-              </div>
-              <p className={sub}>Die Auswertung wird unter diesem Bereich gespeichert.</p>
-            </div>
-          )}
           <p className={q}>{T.since}</p>
           <Choice options={T.sinceOptions} value={duration} onChange={setDuration} />
           <p className={q}>{T.course}</p>
@@ -313,7 +311,7 @@ export default function ErstbogenForm({
 
         <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-700">
           <p className={h3}>{T.goalsTitle}</p>
-          <p className={sub}>{T.goalsSub}</p>
+          <p className={sub}><Rich text={T.goalsSub} /></p>
           {goals.map((g, i) => (
             <div key={i} className="space-y-1.5">
               <div className="flex items-center gap-2">
@@ -390,8 +388,10 @@ export default function ErstbogenForm({
           ] as const
         ).map(([k, label]) => (
           <div key={k} className="space-y-1">
-            <p className={q}>{label}</p>
-            <Scale value={pain[k]} onChange={(v) => setPain((p) => ({ ...p, [k]: v }))} ends={T.scales.pain} label={label} />
+            <p className={q}>
+              <Rich text={label} />
+            </p>
+            <Scale value={pain[k]} onChange={(v) => setPain((p) => ({ ...p, [k]: v }))} ends={T.scales.pain} label={label.replace(/<\/?b>/g, "")} />
           </div>
         ))}
         <Note id={PAIN_NOTE_ID} value={notes[PAIN_NOTE_ID]} onChange={setNote} transcribe={transcribe} />
@@ -432,6 +432,12 @@ export default function ErstbogenForm({
         </div>
       </div>
 
+      {transcribe && selected.length > 1 && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Hinweis für dich (nicht Teil des Bogens): Die Auswertung wird unter dem oben gewählten Bereich „
+          {REGIONS.find((r) => r.id === regionId)?.label ?? regionId}“ gespeichert. Alle angekreuzten Bereiche bleiben vermerkt.
+        </p>
+      )}
       <div className="flex gap-2">
         <button type="submit" className="flex-1 rounded-lg bg-brand-700 text-white font-semibold py-2.5 text-sm hover:bg-brand-800 transition">
           {transcribe ? "Übertragen & auswerten" : "Fertig – speichern"}

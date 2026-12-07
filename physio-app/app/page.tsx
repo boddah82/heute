@@ -24,6 +24,8 @@ import ActivityReliability from "@/components/ActivityReliability";
 import LoadProgress from "@/components/LoadProgress";
 import LeadSymptomPanel from "@/components/LeadSymptomPanel";
 import ErstbogenForm from "@/components/ErstbogenForm";
+import DraftBanner from "@/components/DraftBanner";
+import { draftKeyFor } from "@/lib/erstbogenDraft";
 import PDDMPainTrendChart from "@/components/PDDMPainTrendChart";
 import QuestionnairePanel from "@/components/QuestionnairePanel";
 import {
@@ -254,6 +256,7 @@ export default function Home() {
             {tab === "pddm" &&
               (intakeStep === "form" ? (
                 <ErstbogenForm
+                  draftKey={draftKeyFor(null)}
                   regionId={regionId}
                   onRegionChange={select}
                   onCancel={() => setIntakeStep(null)}
@@ -294,6 +297,7 @@ export default function Home() {
                 />
               ) : (
                 <div className="space-y-4">
+                  <DraftBanner draftKey={draftKeyFor(null)} onResume={() => setIntakeStep("form")} />
                   {!assessments.some((a) => a.intake) && (
                     <div className="bg-brand-50 dark:bg-brand-900/40 border border-brand-200 dark:border-brand-700 rounded-lg p-3 space-y-2">
                       <p className="text-sm text-brand-900 dark:text-brand-100">

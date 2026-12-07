@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/erstbogenDraft";
 import T from "@/lib/erstbogen.json";
 import { IntakeCourse, IntakeData, IntakeDuration, PDDMAssessment } from "@/lib/types";
 import { PDDM_QUESTIONS, PDDM_DOMAINS, PDDM_DOMAIN_HINTS, PDDM_GENERAL_NOTE_ID, evaluatePDDM } from "@/lib/pddm";
@@ -92,22 +93,84 @@ export interface ErstbogenResult {
   intake: IntakeData;
 }
 
+interface DraftData {
+  regionId: string;
+  date: string;
+  regionOther: string;
+  selected: string[];
+  duration?: string;
+  course?: string;
+  lead: string;
+  leadValue?: number;
+  leadMin: string;
+  goals: { label: string; value?: number }[];
+  rested?: number;
+  redFlags: Record<string, "Ja" | "Nein">;
+  own: string;
+  told: string;
+  expect: string;
+  pain: { current?: number; maxLoad?: number; afterMaxLoad?: number };
+  answers: Record<string, string>;
+  notes: Record<string, string>;
+}
+
 export default function ErstbogenForm({
   regionId,
   onRegionChange,
   transcribe = false,
   onSubmit,
   onCancel,
+  draftKey,
 }: {
+  // Speicherort für den automatischen Entwurf (siehe lib/erstbogenDraft.ts).
+  draftKey: string;
   regionId: string;
   onRegionChange: (id: string) => void;
   transcribe?: boolean;
   onSubmit: (r: ErstbogenResult) => void;
   onCancel: () => void;
 }) {
-  const [date, setDate] = useState(today());
-  const [regionOther, setRegionOther] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+  // Entwurf einmalig beim Öffnen laden (Formular wird nur im Browser gezeigt).
+  const [d0] = useState<DraftData | undefined>(() => (typeof window !== "undefined" ? loadDraft<DraftData>(draftKey)?.data : undefined));
+  const [date, setDate] = useState(d0?.date ?? today());
+  const [regionOther, setRegionOther] = useState(d0?.regionOther ?? "");
+  const [selected, setSelected] = useState<string[]>(d0?.selected ?? []);
+  const [duration, setDuration] = useState<string | undefined>(d0?.duration);
+  const [course, setCourse] = useState<string | undefined>(d0?.course);
+  const [lead, setLead] = useState(d0?.lead ?? "");
+  const [leadValue, setLeadValue] = useState<number | undefined>(d0?.leadValue);
+  const [leadMin, setLeadMin] = useState(d0?.leadMin ?? "");
+  const [goals, setGoals] = useState<{ label: string; value?: number }[]>(d0?.goals ?? [{ label: "" }, { label: "" }, { label: "" }]);
+  const [rested, setRested] = useState<number | undefined>(d0?.rested);
+  const [redFlags, setRedFlags] = useState<Record<string, "Ja" | "Nein">>(d0?.redFlags ?? {});
+  const [own, setOwn] = useState(d0?.own ?? "");
+  const [told, setTold] = useState(d0?.told ?? "");
+  const [expect, setExpect] = useState(d0?.expect ?? "");
+  const [pain, setPain] = useState<{ current?: number; maxLoad?: number; afterMaxLoad?: number }>(d0?.pain ?? {});
+  const [answers, setAnswers] = useState<Record<string, string>>(d0?.answers ?? {});
+  const [notes, setNotes] = useState<Record<string, string>>(d0?.notes ?? {});
+  const submitted = useRef(false);
+  const firstRun = useRef(true);
+
+  // Beim Fortsetzen den Bereich des Entwurfs wieder wählen.
+  useEffect(() => {
+    if (d0?.regionId && d0.regionId !== regionId) onRegionChange(d0.regionId);
+    // nur beim Öffnen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Jede Änderung sofort als Entwurf speichern (nicht schon beim bloßen Öffnen).
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    if (submitted.current) return;
+    saveDraft<DraftData>(draftKey, {
+      regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested,
+      redFlags, own, told, expect, pain, answers, notes,
+    });
+  }, [draftKey, regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested, redFlags, own, told, expect, pain, answers, notes]);
 
   // Mehrfachauswahl wie auf dem Zettel. Der Bereich "im Vordergrund" ist der,
   // unter dem gespeichert wird (regionId); er muss angekreuzt sein.
@@ -117,26 +180,14 @@ export default function ErstbogenForm({
     if (next.length > 0 && !next.includes(regionId)) onRegionChange(next[0]);
     if (next.length === 1) onRegionChange(next[0]);
   }
-  const [duration, setDuration] = useState<string>();
-  const [course, setCourse] = useState<string>();
-  const [lead, setLead] = useState("");
-  const [leadValue, setLeadValue] = useState<number>();
-  const [leadMin, setLeadMin] = useState("");
-  const [goals, setGoals] = useState<{ label: string; value?: number }[]>([{ label: "" }, { label: "" }, { label: "" }]);
-  const [rested, setRested] = useState<number>();
-  const [redFlags, setRedFlags] = useState<Record<string, "Ja" | "Nein">>({});
-  const [own, setOwn] = useState("");
-  const [told, setTold] = useState("");
-  const [expect, setExpect] = useState("");
-  const [pain, setPain] = useState<{ current?: number; maxLoad?: number; afterMaxLoad?: number }>({});
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [notes, setNotes] = useState<Record<string, string>>({});
 
   const setNote = (id: string, v: string) => setNotes((p) => ({ ...p, [id]: v }));
   const setAnswer = (id: string, v: string) => setAnswers((p) => (p[id] === v ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)) : { ...p, [id]: v }));
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    submitted.current = true;
+    clearDraft(draftKey);
     const clean = (o: Record<string, string>): Record<string, string> =>
       Object.fromEntries(
         Object.entries(o)
@@ -193,6 +244,9 @@ export default function ErstbogenForm({
       <div className={box}>
         <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{T.title}</p>
         <p className={sub}>{transcribe ? "Papierbogen Punkt für Punkt übertragen. Leer lassen, was nicht ausgefüllt ist." : T.subtitle}</p>
+        <p className="text-xs text-emerald-700 dark:text-emerald-300">
+          Wird automatisch zwischengespeichert – Sie können jederzeit aufhören und später weitermachen.
+        </p>
         {transcribe && (
           <div className="flex items-center gap-2">
             <label htmlFor="eb-date" className={q}>

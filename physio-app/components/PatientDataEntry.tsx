@@ -24,6 +24,8 @@ import ActivityReliability from "./ActivityReliability";
 import LoadProgress from "./LoadProgress";
 import LeadSymptomPanel from "./LeadSymptomPanel";
 import ErstbogenForm from "./ErstbogenForm";
+import DraftBanner from "./DraftBanner";
+import { draftKeyFor } from "@/lib/erstbogenDraft";
 import HypothesisCard from "./HypothesisCard";
 
 type DataTab = "heute" | "verlauf" | "leitsymptom" | "pddm" | "ziele" | "fragebogen";
@@ -128,6 +130,7 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
       {tab === "pddm" &&
         (pddmMode === "erstbogen" ? (
           <ErstbogenForm
+            draftKey={draftKeyFor(patientId)}
             transcribe
             regionId={regionId}
             onRegionChange={setRegionId}
@@ -165,6 +168,7 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
                 Schritt 1 von 3 – Bestandsaufnahme
               </p>
             )}
+            <DraftBanner draftKey={draftKeyFor(patientId)} onResume={() => setPddmMode("erstbogen")} />
             <button
               onClick={() => setPddmMode("erstbogen")}
               className="w-full rounded-lg bg-brand-800 text-white font-semibold py-2.5 text-sm hover:bg-brand-900 transition"

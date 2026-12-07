@@ -3,12 +3,13 @@
 Fragen wie die App (lib/pddm.ts, lib/intake.ts, lib/regions.ts), damit
 Bogen und Eingabemaske nie auseinanderlaufen.
 Aufruf: python3 scripts/build-erstbogen.py  (PDF braucht Playwright/Chromium)"""
-import re, html, pathlib, glob, sys
+import re, html, pathlib, glob, sys, json
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 pddm = (ROOT / "lib/pddm.ts").read_text()
 intake = (ROOT / "lib/intake.ts").read_text()
 regions = (ROOT / "lib/regions.ts").read_text()
+T = json.loads((ROOT / "lib/erstbogen.json").read_text())
 
 def strval(block, key):
     m = re.search(key + r':\s*("([^"\\]|\\.)*"|\'([^\'\\]|\\.)*\')', block)
@@ -40,13 +41,7 @@ def line(w="100%"):
     return f'<div class="line" style="width:{w}"></div>'
 
 DOMAINS = ["nociceptive", "nervousSystem", "comorbidities", "cognitiveEmotional", "contextual"]
-FRIENDLY = {
-    "nociceptive": "Bewegung und Haltung",
-    "nervousSystem": "Empfindlichkeit und Nerven",
-    "comorbidities": "Schlaf, Stress und Gesundheit",
-    "cognitiveEmotional": "Gedanken und Sorgen",
-    "contextual": "Arbeit und Umfeld",
-}
+FRIENDLY = T["domains"]
 
 partB = []
 for i, d in enumerate(DOMAINS, 1):
@@ -61,7 +56,7 @@ for i, d in enumerate(DOMAINS, 1):
     partB.append(f'<section class="dom"><h3>B{i}. {e(FRIENDLY[d])}</h3><p class="sub">{e(dom_hints.get(d, ""))}</p>{"".join(items)}</section>')
 
 rf = "".join(f'<tr><td>{e(t)}</td><td class="yn"><div class="opts">{boxes(["Ja", "Nein"])}</div></td></tr>' for _, t in red_flags)
-goals = "".join(f'<div class="goal"><span class="gn">{i}.</span>{line("100%")}</div>{scale("geht gar nicht", "wie vor den Beschwerden")}' for i in range(1, 4))
+goals = "".join(f'<div class="goal"><span class="gn">{i}.</span>{line("100%")}</div>{scale(*T["scales"]["goal"])}' for i in range(1, 4))
 
 doc = f"""<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Erstbogen</title><style>
 @page{{size:A4;margin:13mm 14mm 14mm}}
@@ -90,50 +85,48 @@ td.yn{{width:36mm;white-space:nowrap}} td.yn .opts{{gap:5mm}}
 .foot{{margin-top:5mm;font-size:8.6pt;color:#555;border-top:1px solid #ccc;padding-top:2mm}}
 .row{{display:flex;gap:6mm;align-items:center;flex-wrap:wrap}}
 </style></head><body>
-<div class="top"><div><h1>Fragebogen zu Ihren Beschwerden</h1>
-<p class="sub" style="margin-top:1mm">Bitte vor dem ersten Termin ausfüllen · Dauer etwa 10 Minuten</p></div>
+<div class="top"><div><h1>{e(T["title"])}</h1>
+<p class="sub" style="margin-top:1mm">{e(T["subtitle"])}</p></div>
 <div class="meta">Name: <span class="fill"></span><br>Datum: <span class="fill"></span></div></div>
-<div class="intro">Es gibt kein Richtig oder Falsch. Kreuzen Sie an, was am ehesten passt – wenn Sie unsicher sind, lassen Sie es leer oder
-schreiben Sie es dazu. <b>Randnotizen sind ausdrücklich erwünscht.</b> Bei Zahlen bitte eine Zahl einkreisen.</div>
+<div class="intro">{e(T["intro"])} Bei Zahlen bitte eine Zahl einkreisen.</div>
 
-<h2>Teil A · Ihre Beschwerden</h2>
-<h3>1. Wo haben Sie Beschwerden?</h3>
-<div class="opts">{boxes(region_labels)}<span class="opt"><span class="cb"></span>andere: <span class="fill" style="min-width:35mm"></span></span></div>
-<div class="q"><p><b>Seit wann?</b></p><div class="opts">{boxes(["unter 6 Wochen", "6 Wochen bis 3 Monate", "über 3 Monate"])}</div></div>
-<div class="q"><p><b>In den letzten 2 Wochen ist es eher …</b></p><div class="opts">{boxes(["besser", "gleich", "schlechter", "wechselnd"])}</div></div>
+<h2>{e(T["partA"])}</h2>
+<h3>{e(T["where"])}</h3>
+<div class="opts">{boxes(region_labels)}<span class="opt"><span class="cb"></span>{e(T["other"])} <span class="fill" style="min-width:35mm"></span></span></div>
+<div class="q"><p><b>{e(T["since"])}</b></p><div class="opts">{boxes(T["sinceOptions"])}</div></div>
+<div class="q"><p><b>{e(T["course"])}</b></p><div class="opts">{boxes(T["courseOptions"])}</div></div>
 
-<h3>2. Was stört Sie im Alltag am meisten?</h3>
-<p class="sub">Eine Situation, z. B. „erste Schritte morgens“, „nach 30 Minuten Sitzen“, „Tasse greifen“.</p>
+<h3>{e(T["leadTitle"])}</h3>
+<p class="sub">{e(T["leadSub"])}</p>
 {line()}
-<p style="margin:2mm 0 0">Wie stark ist der Schmerz in dieser Situation?</p>{scale("kein Schmerz", "stärkster Schmerz")}
-<p>Bis es danach wieder besser ist, dauert es etwa <span class="fill" style="min-width:18mm"></span> Minuten.</p>
+<p style="margin:2mm 0 0">{e(T["leadPain"])}</p>{scale(*T["scales"]["pain"])}
+<p>{e(T["leadMinBefore"])} <span class="fill" style="min-width:18mm"></span> {e(T["leadMinAfter"])}</p>
 
-<h3>3. Was möchten Sie wieder (besser) können?</h3>
-<p class="sub">Bis zu 3 Tätigkeiten, die Ihnen wichtig sind. Kreisen Sie ein, wie gut das <b>heute</b> geht.</p>
+<h3>{e(T["goalsTitle"])}</h3>
+<p class="sub">{e(T["goalsSub"])}</p>
 {goals}
 
-<h3>4. Schlaf</h3>
-<p style="margin:0">Wie erholt wachen Sie meistens auf?</p>{scale("gar nicht erholt", "voll erholt")}
+<h3>{e(T["sleepTitle"])}</h3>
+<p style="margin:0">{e(T["sleepQ"])}</p>{scale(*T["scales"]["sleep"])}
 
-<div style="break-inside:avoid"><h3>5. Sicherheitsfragen</h3>
-<p class="sub">Ein „Ja“ ist kein Grund zur Sorge – wir sprechen es im Termin kurz an.</p>
+<div style="break-inside:avoid"><h3>{e(T["safetyTitle"])}</h3>
+<p class="sub">{e(T["safetySub"])}</p>
 <table>{rf}</table></div>
 
-<h3>6. Ihre Sicht</h3>
-<div class="q"><p>Was glauben Sie selbst, woher die Beschwerden kommen?</p>{line()}{line()}</div>
-<div class="q"><p>Was hat man Ihnen bisher dazu gesagt (Arzt, Therapeut, Befund)?</p>{line()}{line()}</div>
-<div class="q"><p>Was erhoffen Sie sich von der Behandlung?</p>{line()}</div>
+<h3>{e(T["viewTitle"])}</h3>
+<div class="q"><p>{e(T["viewOwn"])}</p>{line()}{line()}</div>
+<div class="q"><p>{e(T["viewTold"])}</p>{line()}{line()}</div>
+<div class="q"><p>{e(T["viewExpect"])}</p>{line()}</div>
 
-<h2>Teil B · Schmerz und Einflüsse</h2>
-<div class="q"><p>Schmerz <b>aktuell</b></p>{scale("kein Schmerz", "stärkster Schmerz")}</div>
-<div class="q"><p>Schmerz bei <b>maximaler Belastung</b> (z. B. Treppe, Heben, längeres Gehen)</p>{scale("kein Schmerz", "stärkster Schmerz")}</div>
-<div class="q"><p>Schmerz <b>danach bzw. am nächsten Tag</b></p>{scale("kein Schmerz", "stärkster Schmerz")}</div>
+<h2>{e(T["partB"])}</h2>
+<div class="q"><p>{e(T["painCurrent"])}</p>{scale(*T["scales"]["pain"])}</div>
+<div class="q"><p>{e(T["painMax"])}</p>{scale(*T["scales"]["pain"])}</div>
+<div class="q"><p>{e(T["painAfter"])}</p>{scale(*T["scales"]["pain"])}</div>
 {"".join(partB)}
 
-<h3>Sonst noch etwas, das wir wissen sollten?</h3>{line()}{line()}{line()}
+<h3>{e(T["finalQ"])}</h3>{line()}{line()}{line()}
 
-<div class="foot">Teil B enthält die Fragen der Bereichs-Einschätzung nach dem PDDM-Modell (Pain and Disability Drivers Management),
-wortgleich wie in der App. Der Bogen ersetzt keine ärztliche Untersuchung. Ihre Angaben werden vertraulich behandelt.</div>
+<div class="foot">{e(T["footer"])}</div>
 </body></html>"""
 
 out = ROOT / "docs/erstbogen.html"

@@ -23,9 +23,8 @@ import QuestionnairePanel from "./QuestionnairePanel";
 import ActivityReliability from "./ActivityReliability";
 import LoadProgress from "./LoadProgress";
 import LeadSymptomPanel from "./LeadSymptomPanel";
-import IntakeForm from "./IntakeForm";
+import ErstbogenForm from "./ErstbogenForm";
 import HypothesisCard from "./HypothesisCard";
-import { IntakeData } from "@/lib/types";
 
 type DataTab = "heute" | "verlauf" | "leitsymptom" | "pddm" | "ziele" | "fragebogen";
 
@@ -55,8 +54,7 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
     });
     return best;
   });
-  const [pddmMode, setPddmMode] = useState<null | "live" | "paper" | "intakeA" | "intakeB">(null);
-  const [intake, setIntake] = useState<IntakeData | null>(null);
+  const [pddmMode, setPddmMode] = useState<null | "live" | "paper" | "erstbogen">(null);
 
   const { entries, updateEntry, deleteEntry, addEntry } = usePatientCheckIns(patientId, regionId);
   const otherRegionIds = usePatientOtherRegionsWithEntries(patientId, regionId);
@@ -128,38 +126,34 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
         ))}
 
       {tab === "pddm" &&
-        (pddmMode === "intakeA" ? (
-          <IntakeForm
+        (pddmMode === "erstbogen" ? (
+          <ErstbogenForm
+            transcribe
             regionId={regionId}
+            onRegionChange={setRegionId}
             onCancel={() => setPddmMode(null)}
-            onNext={(data) => {
-              setIntake(data);
-              setPddmMode("intakeB");
+            onSubmit={({ assessment, intake }) => {
+              addAssessment({ ...assessment, intake });
+              // Erstbogen-Angaben zusätzlich als laufende Verläufe anlegen.
+              if (intake.leadSymptom) {
+                const sid = lead.addSymptom(intake.leadSymptom);
+                if (intake.leadValue !== undefined) lead.rate(sid, assessment.date, intake.leadValue, intake.leadStartupMin);
+              }
+              for (const g of intake.goals) {
+                const gid = addGoal(g.label);
+                if (g.value !== undefined) addRating(gid, g.value, assessment.date);
+              }
+              if (intake.rested !== undefined) lead.rateSleep(assessment.date, intake.rested);
+              setPddmMode(null);
             }}
           />
         ) : pddmMode ? (
           <PDDMForm
             key={pddmMode}
             regionId={regionId}
-            transcribe={pddmMode === "paper" || pddmMode === "intakeB"}
-            title={pddmMode === "intakeB" ? "Erstbogen · Teil B: Die 5 Bereiche" : undefined}
+            transcribe={pddmMode === "paper"}
             onSubmit={(a) => {
-              if (pddmMode === "intakeB" && intake) {
-                addAssessment({ ...a, intake });
-                // Erstbogen-Angaben zusätzlich als laufende Verläufe anlegen.
-                if (intake.leadSymptom) {
-                  const sid = lead.addSymptom(intake.leadSymptom);
-                  if (intake.leadValue !== undefined) lead.rate(sid, a.date, intake.leadValue, intake.leadStartupMin);
-                }
-                for (const g of intake.goals) {
-                  const gid = addGoal(g.label);
-                  if (g.value !== undefined) addRating(gid, g.value, a.date);
-                }
-                if (intake.rested !== undefined) lead.rateSleep(a.date, intake.rested);
-                setIntake(null);
-              } else {
-                addAssessment(a);
-              }
+              addAssessment(a);
               setPddmMode(null);
             }}
             onDone={() => setPddmMode(null)}
@@ -172,7 +166,7 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
               </p>
             )}
             <button
-              onClick={() => setPddmMode("intakeA")}
+              onClick={() => setPddmMode("erstbogen")}
               className="w-full rounded-lg bg-brand-800 text-white font-semibold py-2.5 text-sm hover:bg-brand-900 transition"
             >
               Erstbogen übertragen (mit Arbeitshypothese)

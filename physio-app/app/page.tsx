@@ -23,8 +23,7 @@ import PainTrendChart from "@/components/PainTrendChart";
 import ActivityReliability from "@/components/ActivityReliability";
 import LoadProgress from "@/components/LoadProgress";
 import LeadSymptomPanel from "@/components/LeadSymptomPanel";
-import IntakeForm from "@/components/IntakeForm";
-import { IntakeData } from "@/lib/types";
+import ErstbogenForm from "@/components/ErstbogenForm";
 import PDDMPainTrendChart from "@/components/PDDMPainTrendChart";
 import QuestionnairePanel from "@/components/QuestionnairePanel";
 import {
@@ -91,8 +90,7 @@ export default function Home() {
   const [showPDDMForm, setShowPDDMForm] = useState(false);
   // Erstbogen für Patientinnen/Patienten: Teil A (IntakeForm) -> Teil B
   // (PDDM-Fragen) -> Hinweis zum Senden an den Therapeuten.
-  const [intakeStep, setIntakeStep] = useState<null | "A" | "B" | "done">(null);
-  const [intake, setIntake] = useState<IntakeData | null>(null);
+  const [intakeStep, setIntakeStep] = useState<null | "form" | "done">(null);
   const [pendingPlan, setPendingPlan] = useState<TrainingPlan | null>(readPendingPlan);
   const [pendingHistory, setPendingHistory] = useState<HistoryBundle | null>(readPendingHistory);
 
@@ -254,38 +252,24 @@ export default function Home() {
               ))}
 
             {tab === "pddm" &&
-              (intakeStep === "A" ? (
-                <IntakeForm
-                  audience="patient"
+              (intakeStep === "form" ? (
+                <ErstbogenForm
                   regionId={regionId}
+                  onRegionChange={select}
                   onCancel={() => setIntakeStep(null)}
-                  onNext={(data) => {
-                    setIntake(data);
-                    setIntakeStep("B");
-                  }}
-                />
-              ) : intakeStep === "B" ? (
-                <PDDMForm
-                  regionId={regionId}
-                  title="Fragebogen · Teil B von 2"
-                  onSubmit={(a) => {
-                    if (!intake) {
-                      addAssessment(a);
-                      return;
-                    }
-                    addAssessment({ ...a, intake });
+                  onSubmit={({ assessment, intake }) => {
+                    addAssessment({ ...assessment, intake });
                     if (intake.leadSymptom) {
                       const sid = lead.addSymptom(intake.leadSymptom);
-                      if (intake.leadValue !== undefined) lead.rate(sid, a.date, intake.leadValue, intake.leadStartupMin);
+                      if (intake.leadValue !== undefined) lead.rate(sid, assessment.date, intake.leadValue, intake.leadStartupMin);
                     }
                     for (const g of intake.goals) {
                       const gid = addGoal(g.label);
-                      if (g.value !== undefined) addRating(gid, g.value, a.date);
+                      if (g.value !== undefined) addRating(gid, g.value, assessment.date);
                     }
-                    if (intake.rested !== undefined) lead.rateSleep(a.date, intake.rested);
-                    setIntake(null);
+                    if (intake.rested !== undefined) lead.rateSleep(assessment.date, intake.rested);
+                    setIntakeStep("done");
                   }}
-                  onDone={() => setIntakeStep("done")}
                 />
               ) : intakeStep === "done" ? (
                 <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-5 space-y-3">
@@ -314,10 +298,10 @@ export default function Home() {
                     <div className="bg-brand-50 dark:bg-brand-900/40 border border-brand-200 dark:border-brand-700 rounded-lg p-3 space-y-2">
                       <p className="text-sm text-brand-900 dark:text-brand-100">
                         <span className="font-semibold">Vor dem ersten Termin:</span> Fragebogen zu Ihren Beschwerden ausfüllen
-                        (ca. 10 Min.) und an Ihre Therapeutin / Ihren Therapeuten senden. Wählen Sie oben zuerst den Bereich, um den es geht.
+                        (ca. 10 Min.) und an Ihre Therapeutin / Ihren Therapeuten senden.
                       </p>
                       <button
-                        onClick={() => setIntakeStep("A")}
+                        onClick={() => setIntakeStep("form")}
                         className="w-full rounded-lg bg-brand-800 text-white font-semibold py-2.5 text-sm hover:bg-brand-900 transition"
                       >
                         Fragebogen ausfüllen

@@ -1,0 +1,366 @@
+"use client";
+
+import { useState } from "react";
+import T from "@/lib/erstbogen.json";
+import { IntakeCourse, IntakeData, IntakeDuration, PDDMAssessment } from "@/lib/types";
+import { PDDM_QUESTIONS, PDDM_DOMAINS, PDDM_DOMAIN_HINTS, PDDM_GENERAL_NOTE_ID, evaluatePDDM } from "@/lib/pddm";
+import { RED_FLAG_QUESTIONS } from "@/lib/intake";
+import { REGIONS } from "@/lib/regions";
+
+// Erstbogen ("Fragebogen zu Ihren Beschwerden") als EINE Maske, Punkt für
+// Punkt wie der Papierbogen: gleiche Reihenfolge, gleiche Überschriften,
+// gleiche Wörter (Texte aus lib/erstbogen.json, PDDM-Fragen aus lib/pddm.ts).
+// Unter jedem Punkt ein freies Textfeld für Anmerkungen/Randnotizen.
+// Zwei Modi: transcribe = Therapeut überträgt den Papierbogen (mit Datum),
+// sonst füllt der Patient selbst aus.
+
+export const PAIN_NOTE_ID = "pain";
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const box = "bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4 space-y-3";
+const h2 = "text-base font-semibold text-brand-800 dark:text-brand-200 border-b-2 border-brand-700 dark:border-brand-400 pb-1";
+const h3 = "text-sm font-semibold text-slate-900 dark:text-slate-100";
+const q = "text-sm text-slate-700 dark:text-slate-300";
+const sub = "text-xs text-slate-500 dark:text-slate-400";
+const input = "w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm bg-white dark:bg-slate-900";
+const chip = (on: boolean) =>
+  `rounded-md px-3 py-1.5 text-sm border ${
+    on
+      ? "bg-brand-700 text-white border-brand-700 dark:border-brand-400"
+      : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+  }`;
+
+function Choice({ options, value, onChange }: { options: readonly string[]; value?: string; onChange: (v: string | undefined) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((o) => (
+        <button key={o} type="button" onClick={() => onChange(value === o ? undefined : o)} className={chip(value === o)}>
+          {o}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Scale({ value, onChange, ends, label }: { value?: number; onChange: (v: number | undefined) => void; ends: string[]; label: string }) {
+  return (
+    <div>
+      <div className="grid grid-cols-11 gap-1" role="group" aria-label={label}>
+        {Array.from({ length: 11 }, (_, v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onChange(value === v ? undefined : v)}
+            className={`rounded-full aspect-square text-xs font-medium border ${
+              value === v
+                ? "bg-brand-700 text-white border-brand-700 dark:border-brand-400"
+                : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600"
+            }`}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      <div className="flex justify-between mt-0.5">
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">{ends[0]}</span>
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">{ends[1]}</span>
+      </div>
+    </div>
+  );
+}
+
+// Freitext unter einem Punkt. Bleibt sichtbar, damit Randnotizen vom Bogen
+// ohne Extra-Klick eingetragen werden können.
+function Note({ id, value, onChange, transcribe }: { id: string; value?: string; onChange: (id: string, v: string) => void; transcribe: boolean }) {
+  return (
+    <textarea
+      rows={1}
+      value={value ?? ""}
+      onChange={(e) => onChange(id, e.target.value)}
+      placeholder={transcribe ? "Anmerkung / Randnotiz vom Bogen" : "Anmerkung (optional)"}
+      aria-label={`Anmerkung ${id}`}
+      className="w-full rounded-md border border-dashed border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 resize-y"
+    />
+  );
+}
+
+export interface ErstbogenResult {
+  assessment: Omit<PDDMAssessment, "id" | "createdAt">;
+  intake: IntakeData;
+}
+
+export default function ErstbogenForm({
+  regionId,
+  onRegionChange,
+  transcribe = false,
+  onSubmit,
+  onCancel,
+}: {
+  regionId: string;
+  onRegionChange: (id: string) => void;
+  transcribe?: boolean;
+  onSubmit: (r: ErstbogenResult) => void;
+  onCancel: () => void;
+}) {
+  const [date, setDate] = useState(today());
+  const [regionOther, setRegionOther] = useState("");
+  const [duration, setDuration] = useState<string>();
+  const [course, setCourse] = useState<string>();
+  const [lead, setLead] = useState("");
+  const [leadValue, setLeadValue] = useState<number>();
+  const [leadMin, setLeadMin] = useState("");
+  const [goals, setGoals] = useState<{ label: string; value?: number }[]>([{ label: "" }, { label: "" }, { label: "" }]);
+  const [rested, setRested] = useState<number>();
+  const [redFlags, setRedFlags] = useState<Record<string, "Ja" | "Nein">>({});
+  const [own, setOwn] = useState("");
+  const [told, setTold] = useState("");
+  const [expect, setExpect] = useState("");
+  const [pain, setPain] = useState<{ current?: number; maxLoad?: number; afterMaxLoad?: number }>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const setNote = (id: string, v: string) => setNotes((p) => ({ ...p, [id]: v }));
+  const setAnswer = (id: string, v: string) => setAnswers((p) => (p[id] === v ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== id)) : { ...p, [id]: v }));
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = (o: Record<string, string>): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(o)
+          .map(([k, v]) => [k, v.trim()] as [string, string])
+          .filter(([, v]) => v)
+      );
+    const all = clean(notes);
+    const aNotes: Record<string, string> = Object.fromEntries(Object.entries(all).filter(([k]) => /^A\d$/.test(k)));
+    const bNotes: Record<string, string> = Object.fromEntries(Object.entries(all).filter(([k]) => !/^A\d$/.test(k)));
+    const complete = pain.current !== undefined && pain.maxLoad !== undefined && pain.afterMaxLoad !== undefined;
+    if (!complete && (pain.current !== undefined || pain.maxLoad !== undefined || pain.afterMaxLoad !== undefined)) {
+      const parts = [
+        pain.current !== undefined ? `aktuell ${pain.current}` : null,
+        pain.maxLoad !== undefined ? `max. Belastung ${pain.maxLoad}` : null,
+        pain.afterMaxLoad !== undefined ? `danach ${pain.afterMaxLoad}` : null,
+      ].filter(Boolean);
+      bNotes[PAIN_NOTE_ID] = [`Schmerzwerte unvollständig: ${parts.join(", ")}`, bNotes[PAIN_NOTE_ID]].filter(Boolean).join(" · ");
+    }
+    const m = leadMin.trim() === "" ? undefined : Math.max(0, Math.round(Number(leadMin)));
+    const intake: IntakeData = {
+      duration: duration as IntakeDuration | undefined,
+      course: course as IntakeCourse | undefined,
+      redFlags,
+      leadSymptom: lead.trim() || undefined,
+      leadValue,
+      leadStartupMin: m !== undefined && Number.isFinite(m) ? m : undefined,
+      goals: goals.filter((g) => g.label.trim()).map((g) => ({ label: g.label.trim(), value: g.value })),
+      rested,
+      ownExplanation: own.trim() || undefined,
+      toldSoFar: told.trim() || undefined,
+      expectation: expect.trim() || undefined,
+      regionOther: regionOther.trim() || undefined,
+      ...(Object.keys(aNotes).length ? { notes: aNotes } : {}),
+    };
+    onSubmit({
+      intake,
+      assessment: {
+        regionId,
+        date: transcribe ? date : today(),
+        answers,
+        results: evaluatePDDM(answers),
+        painBaseline: complete ? { current: pain.current!, maxLoad: pain.maxLoad!, afterMaxLoad: pain.afterMaxLoad! } : undefined,
+        ...(Object.keys(bNotes).length ? { notes: bNotes } : {}),
+        ...(transcribe ? { source: "paper" as const } : {}),
+      },
+    });
+  }
+
+  const regionOptions = REGIONS.filter((r) => r.id !== "individuell");
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className={box}>
+        <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{T.title}</p>
+        <p className={sub}>{transcribe ? "Papierbogen Punkt für Punkt übertragen. Leer lassen, was nicht ausgefüllt ist." : T.subtitle}</p>
+        {transcribe && (
+          <div className="flex items-center gap-2">
+            <label htmlFor="eb-date" className={q}>
+              Datum
+            </label>
+            <input id="eb-date" type="date" value={date} max={today()} required onChange={(e) => setDate(e.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm bg-white dark:bg-slate-900" />
+          </div>
+        )}
+        {!transcribe && <p className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 rounded-md p-2.5">{T.intro}</p>}
+      </div>
+
+      {/* ------------------------- Teil A ------------------------- */}
+      <div className={box}>
+        <p className={h2}>{T.partA}</p>
+
+        <div className="space-y-2">
+          <p className={h3}>{T.where}</p>
+          <div className="flex flex-wrap gap-2">
+            {regionOptions.map((r) => (
+              <button key={r.id} type="button" onClick={() => onRegionChange(r.id)} className={chip(regionId === r.id)}>
+                {r.label}
+              </button>
+            ))}
+            <button type="button" onClick={() => onRegionChange("individuell")} className={chip(regionId === "individuell")}>
+              {T.other}
+            </button>
+          </div>
+          {regionId === "individuell" && <input className={input} value={regionOther} onChange={(e) => setRegionOther(e.target.value)} placeholder="Wo genau?" aria-label="andere Region" />}
+          <p className={q}>{T.since}</p>
+          <Choice options={T.sinceOptions} value={duration} onChange={setDuration} />
+          <p className={q}>{T.course}</p>
+          <Choice options={T.courseOptions} value={course} onChange={setCourse} />
+          <Note id="A1" value={notes.A1} onChange={setNote} transcribe={transcribe} />
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <p className={h3}>{T.leadTitle}</p>
+          <p className={sub}>{T.leadSub}</p>
+          <input className={input} value={lead} onChange={(e) => setLead(e.target.value)} aria-label="Leitsymptom" />
+          <p className={q}>{T.leadPain}</p>
+          <Scale value={leadValue} onChange={setLeadValue} ends={T.scales.pain} label="Schmerz im Leitsymptom" />
+          <p className={`${q} flex flex-wrap items-center gap-1.5`}>
+            {T.leadMinBefore}
+            <input type="number" min={0} inputMode="numeric" value={leadMin} onChange={(e) => setLeadMin(e.target.value)} className="w-16 rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm bg-white dark:bg-slate-900" aria-label="Minuten bis besser" />
+            {T.leadMinAfter}
+          </p>
+          <Note id="A2" value={notes.A2} onChange={setNote} transcribe={transcribe} />
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <p className={h3}>{T.goalsTitle}</p>
+          <p className={sub}>{T.goalsSub}</p>
+          {goals.map((g, i) => (
+            <div key={i} className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className={q}>{i + 1}.</span>
+                <input className={input} value={g.label} onChange={(e) => setGoals((p) => p.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} aria-label={`Ziel ${i + 1}`} />
+              </div>
+              <Scale value={g.value} onChange={(v) => setGoals((p) => p.map((x, j) => (j === i ? { ...x, value: v } : x)))} ends={T.scales.goal} label={`Ziel ${i + 1} Bewertung`} />
+            </div>
+          ))}
+          <Note id="A3" value={notes.A3} onChange={setNote} transcribe={transcribe} />
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <p className={h3}>{T.sleepTitle}</p>
+          <p className={q}>{T.sleepQ}</p>
+          <Scale value={rested} onChange={setRested} ends={T.scales.sleep} label="Schlaf" />
+          <Note id="A4" value={notes.A4} onChange={setNote} transcribe={transcribe} />
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <p className={h3}>{T.safetyTitle}</p>
+          <p className={sub}>{T.safetySub}</p>
+          {RED_FLAG_QUESTIONS.map((rq) => (
+            <div key={rq.id} className="flex items-start justify-between gap-3 py-1 border-b border-slate-100 dark:border-slate-700 last:border-b-0">
+              <p className={q}>{rq.text}</p>
+              <div className="flex gap-1 shrink-0">
+                {(["Ja", "Nein"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() =>
+                      setRedFlags((p) => {
+                        const n = { ...p };
+                        if (n[rq.id] === v) delete n[rq.id];
+                        else n[rq.id] = v;
+                        return n;
+                      })
+                    }
+                    className={
+                      redFlags[rq.id] === v && v === "Ja"
+                        ? "rounded-md px-3 py-1.5 text-sm border bg-red-600 text-white border-red-600"
+                        : chip(redFlags[rq.id] === v)
+                    }
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <Note id="A5" value={notes.A5} onChange={setNote} transcribe={transcribe} />
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <p className={h3}>{T.viewTitle}</p>
+          <label className={q} htmlFor="eb-own">{T.viewOwn}</label>
+          <textarea id="eb-own" rows={2} className={input} value={own} onChange={(e) => setOwn(e.target.value)} />
+          <label className={q} htmlFor="eb-told">{T.viewTold}</label>
+          <textarea id="eb-told" rows={2} className={input} value={told} onChange={(e) => setTold(e.target.value)} />
+          <label className={q} htmlFor="eb-exp">{T.viewExpect}</label>
+          <textarea id="eb-exp" rows={2} className={input} value={expect} onChange={(e) => setExpect(e.target.value)} />
+          <Note id="A6" value={notes.A6} onChange={setNote} transcribe={transcribe} />
+        </div>
+      </div>
+
+      {/* ------------------------- Teil B ------------------------- */}
+      <div className={box}>
+        <p className={h2}>{T.partB}</p>
+        {(
+          [
+            ["current", T.painCurrent],
+            ["maxLoad", T.painMax],
+            ["afterMaxLoad", T.painAfter],
+          ] as const
+        ).map(([k, label]) => (
+          <div key={k} className="space-y-1">
+            <p className={q}>{label}</p>
+            <Scale value={pain[k]} onChange={(v) => setPain((p) => ({ ...p, [k]: v }))} ends={T.scales.pain} label={label} />
+          </div>
+        ))}
+        <Note id={PAIN_NOTE_ID} value={notes[PAIN_NOTE_ID]} onChange={setNote} transcribe={transcribe} />
+
+        {PDDM_DOMAINS.map((domain, i) => (
+          <div key={domain} className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-700">
+            <div>
+              <p className={h3}>
+                B{i + 1}. {T.domains[domain]}
+              </p>
+              <p className={sub}>{PDDM_DOMAIN_HINTS[domain]}</p>
+            </div>
+            {PDDM_QUESTIONS.filter((x) => x.domain === domain).map((x) => (
+              <div key={x.id} className="space-y-1.5">
+                <p className={q}>
+                  {x.text}
+                  {x.type === "text" && x.id.endsWith("Details") ? " (optional)" : ""}
+                </p>
+                {x.hint && <p className="text-xs italic text-slate-500 dark:text-slate-400">{x.hint}</p>}
+                {x.type === "text" ? (
+                  <textarea rows={2} className={input} value={answers[x.id] ?? ""} onChange={(e) => setAnswers((p) => ({ ...p, [x.id]: e.target.value }))} aria-label={x.text} />
+                ) : (
+                  <>
+                    <Choice options={x.type === "boolean" ? ["Ja", "Nein"] : (x.scaleLabels ?? [])} value={answers[x.id]} onChange={(v) => setAnswer(x.id, v ?? answers[x.id])} />
+                    <Note id={x.id} value={notes[x.id]} onChange={setNote} transcribe={transcribe} />
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+
+        <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-700">
+          <label className={h3} htmlFor="eb-final">
+            {T.finalQ}
+          </label>
+          <textarea id="eb-final" rows={3} className={input} value={notes[PDDM_GENERAL_NOTE_ID] ?? ""} onChange={(e) => setNote(PDDM_GENERAL_NOTE_ID, e.target.value)} />
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        <button type="submit" className="flex-1 rounded-lg bg-brand-700 text-white font-semibold py-2.5 text-sm hover:bg-brand-800 transition">
+          {transcribe ? "Übertragen & auswerten" : "Fertig – speichern"}
+        </button>
+        <button type="button" onClick={onCancel} className="rounded-lg px-3 text-sm text-slate-500 dark:text-slate-400">
+          Abbrechen
+        </button>
+      </div>
+      <p className="text-[11px] text-slate-400 dark:text-slate-500">{T.footer}</p>
+    </form>
+  );
+}

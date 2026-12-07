@@ -96,6 +96,26 @@ export default function HypothesisCard({ assessment }: { assessment: PDDMAssessm
         </div>
       )}
 
+      {(() => {
+        const labels: Record<string, string> = { A1: "Beschwerden", A2: "Was am meisten stört", A3: "Ziele", A4: "Schlaf", A5: "Sicherheitsfragen", A6: "Ihre Sicht" };
+        const items = [
+          ...(assessment.intake?.regionOther ? [["Region (andere)", assessment.intake.regionOther]] : []),
+          ...Object.entries(assessment.intake?.notes ?? {}).map(([k, v]) => [labels[k] ?? k, v]),
+          ...(assessment.notes?.pain ? [["Schmerzwerte", assessment.notes.pain]] : []),
+        ];
+        if (items.length === 0) return null;
+        return (
+          <div>
+            <p className={label}>Anmerkungen vom Bogen (Teil A / Schmerz)</p>
+            {items.map(([k, v]) => (
+              <p key={k} className={`${text} mt-1`}>
+                <span className="font-medium">{k}:</span> „{v}“
+              </p>
+            ))}
+          </div>
+        );
+      })()}
+
       {assessment.intake?.expectation && (
         <p className="text-xs text-slate-600 dark:text-slate-300">
           <span className="font-medium">Erwartung des Patienten:</span> „{assessment.intake.expectation}“

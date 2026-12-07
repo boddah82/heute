@@ -56,6 +56,8 @@ for i, d in enumerate(DOMAINS, 1):
         labels = q["labels"] or ["Ja", "Nein"]
         hint = f'<p class="hint">{e(q["hint"])}</p>' if q["hint"] else ""
         items.append(f'<div class="q"><p>{e(q["text"])}</p>{hint}<div class="opts">{boxes(labels)}</div></div>')
+    if d == "comorbidities":
+        items.append(f'<div class="q"><p>{e(T["medsQ"])}</p>{line()}{line()}</div>')
     partB.append(f'<section class="dom"><h3>B{i}. {e(FRIENDLY[d])}</h3><p class="sub">{e(dom_hints.get(d, ""))}</p>{"".join(items)}</section>')
 
 rf = "".join(f'<tr><td>{e(t)}</td><td class="yn"><div class="opts">{boxes(["Ja", "Nein"])}</div></td></tr>' for _, t in red_flags)

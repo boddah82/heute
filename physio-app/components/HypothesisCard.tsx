@@ -116,6 +116,7 @@ export default function HypothesisCard({ assessment }: { assessment: PDDMAssessm
           ...(assessment.intake?.regionOther ? [["Region (andere)", assessment.intake.regionOther]] : []),
           ...Object.entries(assessment.intake?.notes ?? {}).map(([k, v]) => [labels[k] ?? k, v]),
           ...(assessment.notes?.pain ? [["Schmerzwerte", assessment.notes.pain]] : []),
+          ...(assessment.notes?.meds ? [["Medikamente (Anmerkung)", assessment.notes.meds]] : []),
           ...(assessment.between && Object.keys(assessment.between).length
             ? [[
                 "Zwischen zwei Antworten angekreuzt (gewertet wird die auffälligere)",

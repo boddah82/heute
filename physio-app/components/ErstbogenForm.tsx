@@ -191,6 +191,7 @@ interface DraftData {
   own: string;
   told: string;
   expect: string;
+  meds?: string;
   pain: { current?: SV; maxLoad?: SV; afterMaxLoad?: SV };
   answers: Record<string, string | [string, string]>;
   notes: Record<string, string>;
@@ -228,6 +229,7 @@ export default function ErstbogenForm({
   const [own, setOwn] = useState(d0?.own ?? "");
   const [told, setTold] = useState(d0?.told ?? "");
   const [expect, setExpect] = useState(d0?.expect ?? "");
+  const [meds, setMeds] = useState(d0?.meds ?? "");
   const [pain, setPain] = useState<{ current?: SV; maxLoad?: SV; afterMaxLoad?: SV }>(d0?.pain ?? {});
   const [answers, setAnswers] = useState<Record<string, string | [string, string]>>(d0?.answers ?? {});
   const [notes, setNotes] = useState<Record<string, string>>(d0?.notes ?? {});
@@ -250,9 +252,9 @@ export default function ErstbogenForm({
     if (submitted.current) return;
     saveDraft<DraftData>(draftKey, {
       regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested,
-      redFlags, own, told, expect, pain, answers, notes,
+      redFlags, own, told, expect, meds, pain, answers, notes,
     });
-  }, [draftKey, regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested, redFlags, own, told, expect, pain, answers, notes]);
+  }, [draftKey, regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested, redFlags, own, told, expect, meds, pain, answers, notes]);
 
   // Mehrfachauswahl wie auf dem Zettel. Gespeichert wird die Auswertung unter
   // dem Bereich, der oben in der App gewählt ist; ist genau ein Bereich
@@ -335,6 +337,7 @@ export default function ErstbogenForm({
       ownExplanation: own.trim() || undefined,
       toldSoFar: told.trim() || undefined,
       expectation: expect.trim() || undefined,
+      medications: meds.trim() || undefined,
       regionOther: regionOther.trim() || undefined,
       ...(selected.length ? { regions: selected } : {}),
       ...(Object.keys(aNotes).length ? { notes: aNotes } : {}),
@@ -532,6 +535,15 @@ export default function ErstbogenForm({
                 )}
               </div>
             ))}
+            {domain === "comorbidities" && (
+              <div className="space-y-1.5">
+                <label className={q} htmlFor="eb-meds">
+                  {T.medsQ}
+                </label>
+                <textarea id="eb-meds" rows={2} className={input} value={meds} onChange={(e) => setMeds(e.target.value)} />
+                <Note id="meds" value={notes.meds} onChange={setNote} transcribe={transcribe} />
+              </div>
+            )}
           </div>
         ))}
 

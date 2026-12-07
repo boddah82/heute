@@ -1,5 +1,5 @@
 {
-  "_comment": "Gemeinsame Texte für den Papier-Erstbogen (scripts/build-erstbogen.py) und die Eingabemaske in der App (components/ErstbogenForm.tsx). Hier ändern, dann PDF neu erzeugen. PDDM-Fragen stehen in lib/pddm.ts, Sicherheitsfragen in lib/intake.ts. Texte mit <b>…</b> werden fett gezeigt (Papier und App). Wortlaut = ausgegebener Papierbogen vom 25.11.2026; Änderungen nur nach Absprache mit Ricky.",
+  "_comment": "Gemeinsame Texte für den Papier-Erstbogen (scripts/build-erstbogen.py) und die Eingabemaske in der App (components/ErstbogenForm.tsx). Hier ändern, dann PDF neu erzeugen. PDDM-Fragen stehen in lib/pddm.ts, Sicherheitsfragen in lib/intake.ts. Texte mit <b>…</b> werden fett gezeigt (Papier und App). Wortlaut = ausgegebener Papierbogen vom 25.11.2026; Änderungen nur nach Absprache mit Ricky. 07.12.2026: Medikamenten-Frage in B3 auf Rickys Wunsch ergänzt.",
   "title": "Fragebogen zu Ihren Beschwerden",
   "subtitle": "Bitte vor dem ersten Termin ausfüllen · Dauer etwa 10 Minuten",
   "intro": "Es gibt kein Richtig oder Falsch. Kreuzen Sie an, was am ehesten passt – wenn Sie unsicher sind, lassen Sie es leer oder schreiben Sie es dazu. <b>Randnotizen sind ausdrücklich erwünscht.</b> Bei Zahlen bitte eine Zahl einkreisen.",
@@ -45,6 +45,7 @@
     "cognitiveEmotional": "Gedanken und Sorgen",
     "contextual": "Arbeit und Umfeld"
   },
+  "medsQ": "Welche Medikamente nehmen Sie regelmäßig (auch gegen Schmerzen)?",
   "finalQ": "Sonst noch etwas, das wir wissen sollten?",
   "scales": {
     "pain": [

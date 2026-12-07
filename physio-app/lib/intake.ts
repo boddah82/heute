@@ -162,6 +162,9 @@ export function buildHypothesis(a: PDDMAssessment): Hypothesis {
   if (ans["comorbidities.conditions"]?.trim()) {
     checkInSession.push(`Weitere Diagnosen bei der Dosierung berücksichtigen: ${ans["comorbidities.conditions"].trim()}`);
   }
+  if (intake?.medications) {
+    checkInSession.push(`Medikamente bei Dosierung und Belastbarkeit berücksichtigen (ggf. ärztlich abstimmen): ${intake.medications}`);
+  }
   if (intake?.ownExplanation) checkInSession.push(`Eigene Erklärung des Patienten aufgreifen: „${intake.ownExplanation}“`);
   if (intake?.toldSoFar) checkInSession.push(`Bisheriges Label prüfen: Passt „${intake.toldSoFar}“ zu Befund und Tests?`);
 

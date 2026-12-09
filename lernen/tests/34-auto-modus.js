@@ -111,9 +111,10 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
     errs.forEach(fail);
     await p.close();
   }
-  // 5) „richtig“/„falsch“, ähnlich Klingendes („wichtig“), nicht Verstandenes kommt am Ende nochmal – ohne gesprochene Nachfrage
+  // 5) „richtig“/„falsch“, ähnlich Klingendes („wichtig“); unverständlich → zweiter Versuch (Doppelpiep);
+  //    zweimal unverständlich → Karte am Ende nochmal – ohne gesprochene Nachfrage
   {
-    const { p, errs } = await page({ 'it-IT': ['la mela', 'ho quaranta anni', 'la mela', 'ho quaranta anni'], rate: ['quatsch', 'falsch', 'wichtig', 'richtig'] });
+    const { p, errs } = await page({ 'it-IT': ['la mela', 'ho quaranta anni'], rate: ['quatsch', 'wichtig', 'falsch', 'ähm', 'hm', 'richtig'] });
     await p.goto('http://localhost:8765/#drive');
     await p.click('#dv-start');
     await finish(p);
@@ -121,11 +122,30 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
     const s = await srs(p);
     const end = await p.textContent('#dv-text');
     if (said.some(x => /Gewusst oder nochmal|Ohne Bewertung|: Gut\.|Kommt nochmal/.test(x))) fail('Noch gesprochene Rückmeldung: ' + said.join(' / '));
-    if (said.filter(x => x === 'de-DE: der Apfel').length !== 2) fail('Nicht verstandene Karte kam nicht nochmal');
+    if (said.filter(x => x === 'de-DE: der Apfel').length !== 1) fail('Apfel trotz zweitem Versuch nochmal gefragt');
+    if (said.filter(x => x === 'de-DE: Ich bin vierzig.').length !== 3) fail('Nicht verstandener Satz kam nicht am Ende nochmal: ' + said.join(' / '));
     if (!(s['u:1'].iv >= 3)) fail('„wichtig“ nicht als richtig gewertet: ' + JSON.stringify(s['u:1']));
     if (s['s:1'].lapses !== 1) fail('„falsch“ nicht gewertet: ' + JSON.stringify(s['s:1']));
     if (/ohne Bewertung/.test(end)) fail('Unerwartet ohne Bewertung: ' + end);
     console.log('Richtig/falsch:', end);
+    errs.forEach(fail);
+    await p.close();
+  }
+  // 6) „teilweise“ = Schwer; heute normal Geübtes (seen = heute) kommt im Auto-Modus nicht nochmal, auch nicht als „Verstehen“
+  {
+    const { p, errs } = await page({}, true);
+    const r = await p.evaluate(() => {
+      const t = today();
+      state.srs['u:1'].seen = t; state.srs['u:2'].seen = t; // u:2 = Wort der fälligen Verstehen-Karte r:u:2
+      return { teil: driveParseRating('teilweise richtig'), halb: driveParseRating('halb'), deshalb: driveParseRating('deshalb') };
+    });
+    if (r.teil !== 1 || r.halb !== 1 || r.deshalb !== null) fail('teilweise/halb falsch gewertet: ' + JSON.stringify(r));
+    const due = await p.evaluate(() => driveDue());
+    if (JSON.stringify(due) !== '["s:1"]') fail('Heute Geübtes nicht übersprungen: ' + JSON.stringify(due));
+    // Bewertung in der normalen Abfrage setzt seen, im Auto-Modus nicht
+    const seen = await p.evaluate(() => { grade('s:1', 2); const a = state.srs['s:1'].seen === today(); driveRun = {}; grade('u:2', 2); driveRun = null; return [a, state.srs['u:2'].seen]; });
+    if (!seen[0]) fail('grade() setzt seen nicht');
+    console.log('Abgleich:', JSON.stringify(due), '| teilweise:', r.teil);
     errs.forEach(fail);
     await p.close();
   }

@@ -358,6 +358,8 @@ function grade(id, r) {
   const wasSecure = !isNew && state.srs[id].iv >= 3;
   const c = nextCard(state.srs[id], r, today(), true);
   c.ts = Date.now();
+  if (!driveRun) c.seen = today(); // heute normal geübt → Auto-Modus fragt es heute nicht nochmal
+  else if (state.srs[id] && state.srs[id].seen) c.seen = state.srs[id].seen;
   state.srs[id] = c;
   if (isWordId(id) && !wasSecure && c.iv >= 3) { const l = dayLog(); l.secured = (l.secured || 0) + 1; }
   logReview(id, r, isNew);
@@ -371,6 +373,7 @@ function learnSteps() {
   const step = (id, r) => { // Schritt ohne neuen Abstand: Karte bleibt heute fällig
     const isNew = !state.srs[id];
     if (isNew) state.srs[id] = { iv: 0, ef: 2.5, reps: 0, lapses: 0, due: today(), ts: Date.now() };
+    if (!driveRun) state.srs[id] = Object.assign({}, state.srs[id], { seen: today(), ts: Date.now() });
     logReview(id, r, isNew);
     persist();
     return true;
@@ -2746,7 +2749,7 @@ views.review = function (root) {
 // Ohne erkannte Bewertung: tiefer Ton, Karte kommt einmal am Ende der Runde wieder und bleibt sonst fällig.
 // Rückmeldung nur als kurzer Ton statt Ansage. „Pause“, „weiter“, „Stopp“ jederzeit.
 const DRIVE_ANSWER_MS = 7500; // Sätze
-const DRIVE_RATE_MS = 4500;
+const DRIVE_RATE_MS = 7000; // ab dem Doppelpiep gezählt (wie AI-Tutor)
 const DRIVE_SETTLE_MS = 1250; // Nachdenkpause beim Antworten (Sätze)
 const DRIVE_WORD_SETTLE_MS = 700;
 // Wartezeit auf die Antwort nach Länge: Einzelwort ca. 3 s, Sätze wie bisher
@@ -2763,34 +2766,59 @@ let driveRun = null; // { stop, paused, abort, wake }
 function driveParseRating(t) {
   for (const v of String(t || '').split('|')) {
     if (/nicht (gewusst|bewusst|gut|richtig|wichtig)|nochmal|noch mal|\bnein\b|\bnee\b|\bnö\b|falsch|\bfalls\b|wusste ich nicht|keine ahnung|vergessen/.test(v)) return 0;
-    if (/schwer|knapp/.test(v)) return 1;
+    if (/teilweise|\bteils\b|zum teil|\bhalb\b|schwer|knapp/.test(v)) return 1;
     if (/leicht|einfach/.test(v)) return 3;
     if (/gewusst|bewusst|gewust|\bgut\b|\bja\b|richtig|wichtig|korrekt|stimmt|wusste ich/.test(v)) return 2;
   }
   return null;
 }
-// Kurzer Ton statt Ansage: ok = ein hoher, again = zwei mittlere, sonst ein tiefer langer (nicht verstanden)
-let driveAudio = null;
+// Töne als kleine WAV-Datei über <audio> statt Web Audio (AudioContext): Ein AudioContext hält am Handy
+// einen Dauer-Audiokanal offen – im Auto brach dadurch nach 2–3 Min. die Bluetooth-Verbindung zum Radio ab
+// (im AI-Tutor am 30.11.2026 so behoben). <audio> läuft über denselben Weg wie die Sprachausgabe.
+// answer = Mikro offen, jetzt antworten (ein Piep); rating = Mikro offen, jetzt bewerten (Doppelpiep aufwärts);
+// ok = gewusst (hoch, kurz); again = kommt nochmal (zwei tiefe); unclear = nicht verstanden (tief, lang)
+const DRIVE_TONES = {
+  answer: [[880, 0, 0.15]],
+  rating: [[660, 0, 0.15], [990, 0.18, 0.15]],
+  ok: [[1320, 0, 0.1]],
+  again: [[440, 0, 0.1], [440, 0.17, 0.1]],
+  unclear: [[200, 0, 0.3]],
+};
+const driveBeepUrls = {};
+function driveBeepWav(tones) {
+  const rate = 22050;
+  const total = Math.ceil((Math.max(...tones.map(t => t[1] + t[2])) + 0.02) * rate);
+  const buf = new ArrayBuffer(44 + total * 2), v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, total * 2, true);
+  for (let i = 0; i < total; i++) {
+    const t = i / rate;
+    let x = 0;
+    for (const [f, delay, dur] of tones) {
+      const lt = t - delay;
+      if (lt < 0 || lt > dur) continue;
+      x += Math.sin(2 * Math.PI * f * lt) * Math.min(1, lt / 0.01) * Math.max(0, 1 - lt / dur) * 0.4;
+    }
+    v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+// Spielt den Ton; das Promise wartet, bis er zu Ende ist (höchstens 1 s)
 function driveBeep(kind) {
   return new Promise(res => {
+    let done = false;
+    const end = () => { if (!done) { done = true; res(); } };
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!driveAudio) driveAudio = new AC();
-      if (driveAudio.state === 'suspended') driveAudio.resume();
-      const tones = kind === 'ok' ? [[880, 0.12]] : kind === 'again' ? [[440, 0.1], [440, 0.1]] : [[200, 0.3]];
-      let at = driveAudio.currentTime + 0.02;
-      for (const [f, d] of tones) {
-        const o = driveAudio.createOscillator(), g = driveAudio.createGain();
-        o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.4, at + 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + d);
-        o.connect(g); g.connect(driveAudio.destination);
-        o.start(at); o.stop(at + d + 0.02);
-        at += d + 0.07;
-      }
-      setTimeout(res, Math.round((at - driveAudio.currentTime) * 1000) + 60);
-    } catch (e) { res(); }
+      const tones = DRIVE_TONES[kind] || DRIVE_TONES.unclear;
+      driveBeepUrls[kind] = driveBeepUrls[kind] || URL.createObjectURL(driveBeepWav(tones));
+      const a = new Audio(driveBeepUrls[kind]);
+      a.onended = end;
+      a.play().catch(end);
+      setTimeout(end, 1000);
+    } catch (e) { end(); }
   });
 }
 function driveParseCommand(t, strict) {
@@ -2812,21 +2840,28 @@ function driveSay(text, de) {
 // Eine Äußerung erkennen; startet neu, wenn Android nach Stille abbricht, bis maxMs vorbei sind.
 // settleMs: nach dem ersten Erkannten noch so lange auf Fortsetzung warten (Denkpausen beim Antworten)
 // alts: mehrere Erkennungs-Varianten mit „|“ getrennt zurückgeben (für die Bewertung)
-function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false) {
+// signal: Ton (answer/rating), sobald das Mikro wirklich aufnimmt (onaudiostart) – Android braucht dafür
+// einige hundert ms; wer erst nach dem Piep spricht, wird nicht abgeschnitten. Die Uhr läuft dann ab dem Piep.
+function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, signal = null) {
   if (!SR || !driveRun) return Promise.resolve('');
   return new Promise(resolve => {
-    const deadline = Date.now() + maxMs;
+    const extra = signal ? 1000 : 0; // Puffer für den Mikro-Start
+    const deadline = Date.now() + maxMs + extra;
     let done = false, rec = null, got = [], settle = null;
+    let beeped = !signal;
+    const signalNow = () => { if (!beeped && !done) { beeped = true; driveBeep(signal); } };
+    const beepFallback = setTimeout(signalNow, 1000); // falls onaudiostart nicht kommt
     const finish = t => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(beepFallback);
       clearTimeout(settle);
       if (driveRun) driveRun.abort = null;
       try { rec && rec.abort(); } catch (e) {}
       resolve(String(t || '').toLowerCase().trim());
     };
-    const timer = setTimeout(() => finish(got.join(' ')), maxMs);
+    const timer = setTimeout(() => finish(got.join(' ')), maxMs + extra);
     driveRun.abort = () => finish('');
     const start = () => {
       if (done) return;
@@ -2835,6 +2870,7 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false) 
       rec.continuous = false;
       rec.interimResults = false;
       if (alts) rec.maxAlternatives = 5;
+      rec.onaudiostart = signalNow;
       rec.onresult = e => {
         const res0 = e.results[0];
         const first = ((res0 && res0[0].transcript) || '').trim();
@@ -2872,10 +2908,13 @@ function driveStop() {
   if (window.speechSynthesis) speechSynthesis.cancel();
 }
 // Wie die normale Abfrage: Wörter mit Tagesportion, Sätze ohne „Später“, Teile vor dem ganzen Satz – nur Fälliges, nichts Neues
+// Heute schon in der normalen Abfrage dran (egal welche Bewertung) → im Auto-Modus heute nicht nochmal.
+// Bei „Verstehen“-Karten zählt auch das Wort selbst (sonst klingt es wie dieselbe Karte nochmal).
+function seenToday(id) { const c = state.srs[id]; return !!(c && c.seen === today()); }
 function driveDue() {
   const byId = Object.fromEntries(allSentences().map(s => [s.id, s]));
-  const words = dueIds(id => isWordId(id) && !!wordById(id)).slice(0, wordBudget());
-  const sents = withParts(dueIds(id => id.startsWith('s:') && byId[id] && laterOk(byId[id]))).filter(id => state.srs[id]);
+  const words = dueIds(id => isWordId(id) && !!wordById(id) && !seenToday(id)).slice(0, wordBudget());
+  const sents = withParts(dueIds(id => id.startsWith('s:') && byId[id] && laterOk(byId[id]) && !seenToday(id))).filter(id => state.srs[id] && !seenToday(id));
   // Beide Listen nach Fälligkeit verzahnen, Reihenfolge innerhalb der Sätze (Teile zuerst) bleibt
   const out = [];
   let i = 0, j = 0;
@@ -2884,7 +2923,7 @@ function driveDue() {
     else out.push(sents[j++]);
   }
   // „Verstehen“-Karten (r:, Zielsprache → Deutsch) wie im Tab „Verstehen“ samt Tageslimits, gleichmäßig eingestreut
-  const hear = hearQueue();
+  const hear = hearQueue().filter(id => !seenToday(id) && !seenToday(id.slice(2)));
   if (!out.length) return hear;
   const mixed = [], step = out.length / (hear.length + 1);
   let h = 0;
@@ -2926,7 +2965,7 @@ views.drive = function (root) {
         <div id="dv-phase" class="drive-phase">${due.length ? `${due.length} Wiederholungen` : 'Nichts fällig'}</div>
         <div id="dv-text" class="drive-text"></div>
         <div id="dv-heard" class="muted small"></div>
-        ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, du antwortest laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor und du sagst „richtig“ oder „falsch“ (auch „gewusst“, „nochmal“, „schwer“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Hoher Ton = richtig, zwei Töne = kommt nochmal, tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Keine neuen Wörter oder Sätze. Braucht Internet für die Spracherkennung.</p>` : ''}
+        ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, nach dem Piep antwortest du laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor, nach dem Doppelpiep sagst du „richtig“, „teilweise“ oder „falsch“ (auch „gewusst“, „nochmal“, „schwer“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Danach: heller Ton = richtig, zwei tiefe Töne = kommt nochmal, langer tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). Was du heute schon normal geübt hast, kommt hier heute nicht nochmal. „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Keine neuen Wörter oder Sätze. Braucht Internet für die Spracherkennung.</p>` : ''}
       </div>
       <div class="row">
         ${due.length ? '<button class="btn primary drive-btn grow" id="dv-start">Starten</button>' : '<a class="btn drive-btn grow" href="#home">Zurück</a>'}
@@ -2966,11 +3005,10 @@ views.drive = function (root) {
     const queue = due.slice();
     const steps = learnSteps();
     const retried = new Set(); // ohne Bewertung schon einmal ans Ende gestellt
-    try { const AC = window.AudioContext || window.webkitAudioContext; if (!driveAudio) driveAudio = new AC(); driveAudio.resume(); } catch (e) {} // Töne mit dem Antippen freischalten
     const alive = () => driveRun === run && !run.stop;
     const broken = () => !alive() || run.paused;
     paintStats(queue.length);
-    await driveSay(`Auto-Modus. ${queue.length} Wiederholungen. Antworte laut, danach sag richtig oder falsch. Mit Pause hältst du an, mit Stopp hörst du auf.`, true);
+    await driveSay(`Auto-Modus. ${queue.length} Wiederholungen. Nach dem Piep antwortest du laut. Nach dem Doppelpiep sag richtig, teilweise oder falsch. Mit Pause hältst du an, mit Stopp hörst du auf.`, true);
 
     while (queue.length && alive()) {
       if (run.paused) {
@@ -3002,7 +3040,7 @@ views.drive = function (root) {
       paint(it.rev ? 'Was heißt das?' : 'Ich höre zu …', q.text, 'live');
       // Deutsche Antwort nicht als Befehl werten: „la pausa“ → „Pause“ würde sonst anhalten
       const isSent = !it.rev && !isWordId(id);
-      const ans = await driveListen(driveAnswerMs(a.text, isSent), it.rev ? 'de-DE' : langCode(), heard, isSent ? DRIVE_SETTLE_MS : DRIVE_WORD_SETTLE_MS, !it.rev);
+      const ans = await driveListen(driveAnswerMs(a.text, isSent), it.rev ? 'de-DE' : langCode(), heard, isSent ? DRIVE_SETTLE_MS : DRIVE_WORD_SETTLE_MS, !it.rev, false, 'answer');
       const c1 = it.rev ? null : driveParseCommand(ans, true);
       if (c1 === 'stop') run.stop = true;
       if (c1 === 'pause') run.paused = true;
@@ -3014,9 +3052,10 @@ views.drive = function (root) {
 
       paint('Richtig oder falsch?', a.text, 'live');
       let r = null;
-      {
-        // Keine gesprochene Nachfrage: einmal zuhören, mehrere Erkennungs-Varianten auswerten
-        const t = await driveListen(DRIVE_RATE_MS, 'de-DE', heard, 0, true, true);
+      // Keine gesprochene Nachfrage: Doppelpiep, zuhören, mehrere Erkennungs-Varianten auswerten.
+      // Nichts Verwertbares → Doppelpiep noch einmal und ein zweiter Versuch.
+      for (let attempt = 0; attempt < 2 && r === null && !broken(); attempt++) {
+        const t = await driveListen(DRIVE_RATE_MS, 'de-DE', heard, 0, true, true, 'rating');
         const cmd = driveParseCommand(t);
         if (cmd === 'stop') run.stop = true;
         else if (cmd === 'pause') run.paused = true;

@@ -57,7 +57,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
   - #52 Schwierige Sätze: gemischt, Satz fällt raus nach 2× Gut/Leicht an verschiedenen Tagen
   - #53–#55 Bilder + Alltag: Emoji auf (fast allen) Wortkarten, Foto-Jagd für Problemwörter, Orte-Karte mit „📍 Ich bin hier“, Tagesauftrag
   - Hochrechnung mit nahem Ziel statt ferner Stufe, 🟢-Steinchen für heute sichere Wörter
-  - 🚗 Auto-Modus (03.11.2026): fällige Wörter + Sätze nur per Sprache abfragen, Bewertung per Sprache; #59 Wartezeiten halbiert; 13.11.2026: Wartezeit nach Länge (Wörter kürzer), „richtig“/„falsch“, Töne statt Ansagen, keine Nachfrage, „später“ per Sprache
+  - 🚗 Auto-Modus (03.11.2026): fällige Wörter + Sätze nur per Sprache abfragen, Bewertung per Sprache; #59 Wartezeiten halbiert; 13.11.2026: Wartezeit nach Länge (Wörter kürzer), „richtig“/„falsch“, Töne statt Ansagen, keine Nachfrage, „später“ per Sprache; 09.12.2026: Piep (antworten) / Doppelpiep (bewerten), sobald das Mikro offen ist, Töne als WAV über <audio> statt AudioContext (AudioContext ließ nach 2–3 Min. die Bluetooth-Verbindung zum Autoradio abreißen, Fix aus dem AI-Tutor übernommen), Bewertungsfenster 7 s ab Piep + 2. Versuch, „teilweise“ = Schwer, heute normal Geübtes (`seen`) wird übersprungen
   - Klemmende Sätze (13.11.2026 live, ohne Zusatzkosten): nach jedem 2. „Nochmal“ erst die noch unsicheren Wörter des Satzes – überall, auch im Auto-Modus. Kein automatisches Teilen (würde Claude-API kosten, von Ricky abgelehnt); ✂️ Aufteilen bleibt nur als Knopf von Hand
 - Rhetorik-App live (gebaut ab 23.10.2026). 26.11.2026: 🎬 Skripte üben – eigene Video-Skripte aus der „Skript-Übersicht“ (Apps Script) in 4 Stufen frei sprechen, Rückmeldung im Vergleich zum Skript.
 

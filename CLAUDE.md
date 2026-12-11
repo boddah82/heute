@@ -63,7 +63,11 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 
 - 03.12.2026: Video-Vorlage `video/ab_video.sh` (zwei Übungsclips A/B übereinander → Hochformat-Video mit Frage, Auflösung in der Beschreibung). Erstes Video: Rumänisches Kreuzheben.
 
+- 11.12.2026: Auto-Modus meldet stumme Browser-Stimme und Mikrofonfehler (vorher lief er lautlos weiter), Knöpfe Falsch/Teils/Richtig; neu 🗣️ Gespräche (`#dialog`): 12 feste italienische Alltagsgespräche zum Anhören und Mitsprechen, Audiodateien, kein Mikrofon, keine Kosten.
+
 ## 7. Offene Punkte
+- Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
+- Gespräche: Italienisch nicht von Muttersprachler geprüft.
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.
 - Alter Test zum Einstufungstest stürzt seit der Effizienz-Änderung ab (Hilfsfunktion fehlt). App nicht betroffen. Reparieren noch nicht entschieden.
 - #46 Beispielsätze mit echter Claude-API noch ungetestet.

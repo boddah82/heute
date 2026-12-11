@@ -467,7 +467,7 @@ function speak(text, opts = {}) {
   let finished = false;
   const done = () => { if (!finished) { finished = true; opts.onend && opts.onend(); } };
   u.onend = done;
-  u.onerror = done;
+  u.onerror = e => { if (opts.onfail && !finished && !/^(canceled|interrupted)$/.test((e && e.error) || '')) { finished = true; opts.onfail(); } else done(); };
   if (opts.onstart) u.onstart = opts.onstart;
   if (opts.onboundary) u.onboundary = opts.onboundary;
   currentUtterance = u;
@@ -1398,6 +1398,10 @@ ${talkLocked() ? '' : `    <a class="card step" href="#talk">
       <div class="num">🚗</div>
       <div class="grow"><b>Auto-Modus</b><div class="meta">${(() => { const n = Math.min(dueW, wordBudget()) + dueS + hearQueue().length; return n ? `${n} Karten (Wörter, Sätze, Verstehen) – nur per Sprache` : 'nichts fällig'; })()}</div></div>
       <div>›</div></a>
+    ${dialoge().length ? `<a class="card step" href="#dialog">
+      <div class="num">🗣️</div>
+      <div class="grow"><b>Gespräche üben</b><div class="meta">anhören oder mitsprechen, bis sie sitzen – auch im Auto, kostenlos</div></div>
+      <div>›</div></a>` : ''}
     <a class="card step" href="#builder/${learnedWords < 300 ? 'modal' : 'drill'}">
       <div class="num">🧱</div>
       <div class="grow"><b>Satzbaukasten</b><div class="meta">${learnedWords < 300 ? 'Für den Start: mit wenigen Mustern erste Gespräche führen' : 'Drill: zufällige Sätze laut bilden'} · heute ${l.drill || 0} Sätze</div></div>
@@ -2833,8 +2837,76 @@ function driveParseCommand(t, strict) {
 function driveSay(text, de) {
   return new Promise(res => {
     if (!driveRun) { res(); return; }
-    driveRun.abort = () => speechSynthesis.cancel();
-    speak(text, { lang: de ? 'de' : undefined, onend: () => { if (driveRun) driveRun.abort = null; res(); } });
+    const run = driveRun;
+    let done = false, dog = null, tries = 0, turn = 0;
+    const end = () => { if (done) return; done = true; clearTimeout(dog); if (driveRun === run) run.abort = null; res(); };
+    run.abort = () => { end(); speechSynthesis.cancel(); };
+    const retry = t => {
+      if (done || t !== turn) return;
+      turn++; // späte Meldungen des alten Versuchs ignorieren
+      clearTimeout(dog);
+      speechSynthesis.cancel();
+      if (++tries >= DRIVE_VOICE_TRIES) { run.abort = null; driveProblem('voice').then(end); run.stop = true; return; }
+      setTimeout(attempt, 400);
+    };
+    const attempt = () => {
+      if (done) return;
+      const t = turn;
+      dog = setTimeout(() => retry(t), DRIVE_VOICE_MS);
+      if (tries) speechSynthesis.resume && speechSynthesis.resume();
+      speak(text, { lang: de ? 'de' : undefined, onstart: () => { if (t === turn) clearTimeout(dog); }, onend: () => { if (t === turn) end(); }, onfail: () => retry(t) });
+    };
+    attempt();
+  });
+}
+// Die Browser-Stimme bleibt auf Android manchmal stumm hängen (kein onstart, kein Fehler). Früher lief die Runde dann
+// lautlos weiter. Jetzt: bis zu 3 Versuche, danach Runde beenden – mit einer Ansage als Audiodatei, die ohne Browser-Stimme geht.
+const DRIVE_VOICE_MS = 4000, DRIVE_VOICE_TRIES = 3;
+const DRIVE_PROBLEMS = {
+  voice: 'Die Stimme vom Handy startet nicht. Chrome ganz schließen und neu öffnen. Hilft das nicht: Handy-Einstellungen → Sprachausgabe (Text-in-Sprache) prüfen.',
+  blocked: 'Mikrofon nicht erlaubt. In Chrome neben der Adresse auf das Symbol tippen und das Mikrofon zulassen.',
+  busy: 'Mikrofon belegt. Vielleicht ist die Lern-App noch offen. Bitte ganz schließen. Du kannst solange die Knöpfe benutzen.',
+  network: 'Spracherkennung nicht erreichbar. Sie braucht Internet. Du kannst solange die Knöpfe benutzen.',
+};
+function driveMicProblem(code) {
+  return { 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', 'audio-capture': 'busy', network: 'network' }[code] || null;
+}
+// Meldung anzeigen und pro Runde einmal ansagen
+function driveProblem(kind) {
+  const el = $('#dv-err');
+  if (el) { el.textContent = DRIVE_PROBLEMS[kind]; el.hidden = false; }
+  if (!driveRun) return Promise.resolve();
+  driveRun.told = driveRun.told || {};
+  if (driveRun.told[kind]) return Promise.resolve();
+  driveRun.told[kind] = true;
+  return driveClip(`audio/sys/${kind}.mp3`);
+}
+// Audiodatei abspielen; true = zu Ende gespielt, false = ging nicht. Über fetch als Ganzes laden (Offline-Speicher in sw.js).
+const clipUrls = {};
+async function clipUrl(path) {
+  if (!clipUrls[path]) {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error('Audio fehlt');
+    clipUrls[path] = URL.createObjectURL(await r.blob());
+  }
+  return clipUrls[path];
+}
+async function driveClip(path, rate) {
+  const run = driveRun;
+  let url;
+  try { url = await clipUrl(path); } catch (e) { return false; }
+  if (!run || driveRun !== run) return false;
+  return new Promise(res => {
+    const a = new Audio(url);
+    let guard = null;
+    const end = ok => { clearTimeout(guard); if (run.abort === stop) run.abort = null; res(ok); };
+    const stop = () => { a.pause(); end(true); };
+    run.abort = stop;
+    a.playbackRate = rate || 1;
+    a.onended = () => end(true);
+    a.onerror = () => end(false);
+    guard = setTimeout(() => { a.pause(); end(false); }, 20000);
+    a.play().catch(() => end(false));
   });
 }
 // Eine Äußerung erkennen; startet neu, wenn Android nach Stille abbricht, bis maxMs vorbei sind.
@@ -2847,7 +2919,7 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
   return new Promise(resolve => {
     const extra = signal ? 1000 : 0; // Puffer für den Mikro-Start
     const deadline = Date.now() + maxMs + extra;
-    let done = false, rec = null, got = [], settle = null;
+    let done = false, rec = null, got = [], settle = null, recOn = false, released = null, interim = '';
     let beeped = !signal;
     const signalNow = () => { if (!beeped && !done) { beeped = true; driveBeep(signal); } };
     const beepFallback = setTimeout(signalNow, 1000); // falls onaudiostart nicht kommt
@@ -2858,8 +2930,13 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
       clearTimeout(beepFallback);
       clearTimeout(settle);
       if (driveRun) driveRun.abort = null;
-      try { rec && rec.abort(); } catch (e) {}
-      resolve(String(t || '').toLowerCase().trim());
+      // Erst weiter, wenn das Mikro wirklich zu ist: Sonst verschluckt Android die nächste Ansage oder den nächsten Mikro-Start
+      let out = false;
+      const go = () => { if (out) return; out = true; resolve(String(t || '').toLowerCase().trim()); };
+      if (!rec || !recOn) { go(); return; }
+      released = () => setTimeout(go, 120);
+      setTimeout(go, 600);
+      try { rec.abort(); } catch (e) { go(); }
     };
     const timer = setTimeout(() => finish(got.join(' ')), maxMs + extra);
     driveRun.abort = () => finish('');
@@ -2868,13 +2945,25 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
       rec = new SR();
       rec.lang = lang;
       rec.continuous = false;
-      rec.interimResults = false;
+      rec.interimResults = alts; // Bewertung: Zwischenergebnisse nutzen, Android liefert kurze Wörter manchmal nie als Endergebnis
       if (alts) rec.maxAlternatives = 5;
       rec.onaudiostart = signalNow;
       rec.onresult = e => {
         const res0 = e.results[0];
         const first = ((res0 && res0[0].transcript) || '').trim();
         if (!first) return;
+        const err = $('#dv-err');
+        if (err) err.hidden = true; // Mikro funktioniert (wieder)
+        if (alts && res0.isFinal === false) {
+          interim = first;
+          onHeard && onHeard(first);
+          const low = first.toLowerCase();
+          clearTimeout(settle);
+          if (driveParseRating(low) !== null || driveParseCommand(low) || /sp(ä|ae)ter/.test(low)) settle = setTimeout(() => finish(first), 600);
+          return;
+        }
+        interim = '';
+        clearTimeout(settle);
         const t = alts ? Array.from({ length: res0.length || 1 }, (_, k) => ((res0[k] && res0[k].transcript) || '').trim()).filter(Boolean).join(' | ') : first;
         got.push(t);
         onHeard && onHeard(alts ? first : got.join(' '));
@@ -2882,15 +2971,36 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
         clearTimeout(settle);
         settle = setTimeout(() => finish(got.join(' ')), settleMs);
       };
-      rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Mikrofon nicht erlaubt'); if (driveRun) driveRun.stop = true; finish(''); } };
+      rec.onerror = e => {
+        const kind = driveMicProblem(e.error);
+        if (!kind || !driveRun || done) return;
+        driveRun.problem = kind; // Ansage erst nach dem Zuhören (driveHear)
+        const el = $('#dv-err');
+        if (el) { el.textContent = DRIVE_PROBLEMS[kind]; el.hidden = false; }
+        if (kind === 'blocked') { recOn = false; finish(''); }
+      };
       rec.onend = () => {
-        if (done) return;
+        recOn = false;
+        if (done) { released && released(); return; }
+        if (interim) { got.push(interim); interim = ''; if (alts) { finish(got.join(' | ')); return; } }
         if (Date.now() < deadline - 500) setTimeout(start, 150); else finish(got.join(' '));
       };
-      try { rec.start(); } catch (e) { finish(''); }
+      try { rec.start(); recOn = true; } catch (e) { finish(''); }
     };
     start();
   });
+}
+// Zuhören + neuen Mikro-Fehler einmal ansagen; ohne Mikro-Erlaubnis Runde beenden
+async function driveHear(...args) {
+  const run = driveRun;
+  const t = await driveListen(...args);
+  if (run && driveRun === run && run.problem) {
+    const kind = run.problem;
+    run.problem = null;
+    await driveProblem(kind);
+    if (kind === 'blocked') run.stop = true;
+  }
+  return t;
 }
 // Display wach halten – Chrome stoppt Sprachausgabe/-erkennung bei ausgeschaltetem Display
 async function driveWake() {
@@ -2958,6 +3068,7 @@ views.drive = function (root) {
   }
   root.innerHTML = `
     <h1>🚗 Auto-Modus</h1>
+    ${dialoge().length ? '<div class="seg"><button class="on">🧠 Karten</button><button data-go="#dialog">🗣️ Gespräche</button></div>' : ''}
     ${voiceNotice()}
     <div class="drive">
       <div class="row between muted small" id="dv-stats"><span>${nW} Wörter · ${nS} Sätze · ${nH} verstehen</span><span></span></div>
@@ -2965,7 +3076,13 @@ views.drive = function (root) {
         <div id="dv-phase" class="drive-phase">${due.length ? `${due.length} Wiederholungen` : 'Nichts fällig'}</div>
         <div id="dv-text" class="drive-text"></div>
         <div id="dv-heard" class="muted small"></div>
+        <div id="dv-err" class="notice warn" role="alert" hidden></div>
         ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, nach dem Piep antwortest du laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor, nach dem Doppelpiep sagst du „richtig“, „teilweise“ oder „falsch“ (auch „gewusst“, „nochmal“, „schwer“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Danach: heller Ton = richtig, zwei tiefe Töne = kommt nochmal, langer tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). Was du heute schon normal geübt hast, kommt hier heute nicht nochmal. „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Keine neuen Wörter oder Sätze. Braucht Internet für die Spracherkennung.</p>` : ''}
+      </div>
+      <div class="row" id="dv-rate" hidden style="margin-bottom:8px">
+        <button class="btn drive-btn grow" data-r="0">Falsch</button>
+        <button class="btn drive-btn grow" data-r="1">Teils</button>
+        <button class="btn drive-btn grow" data-r="2">Richtig</button>
       </div>
       <div class="row">
         ${due.length ? '<button class="btn primary drive-btn grow" id="dv-start">Starten</button>' : '<a class="btn drive-btn grow" href="#home">Zurück</a>'}
@@ -2973,6 +3090,7 @@ views.drive = function (root) {
         <button class="btn drive-btn grow" id="dv-end" hidden>Beenden</button>
       </div>
     </div>`;
+  bindGo(root);
   if (!due.length) return;
 
   const stats = { ok: 0, again: 0, skipped: 0 };
@@ -3000,6 +3118,10 @@ views.drive = function (root) {
     $('#dv-end', root).hidden = false;
     $('#dv-pause', root).onclick = () => { run.paused = !run.paused; run.abort && run.abort(); };
     $('#dv-end', root).onclick = () => { run.stop = true; run.abort && run.abort(); };
+    $('#dv-err', root).hidden = true;
+    const rateRow = $('#dv-rate', root);
+    $$('[data-r]', rateRow).forEach(b => { b.onclick = () => { run.tap = Number(b.dataset.r); run.abort && run.abort(); }; });
+    Object.keys(DRIVE_PROBLEMS).forEach(k => clipUrl(`audio/sys/${k}.mp3`).catch(() => {})); // Ansagen schon jetzt laden, später fehlt evtl. das Netz
     await driveWake();
 
     const queue = due.slice();
@@ -3016,7 +3138,7 @@ views.drive = function (root) {
         $('#dv-pause', root).textContent = 'Weiter';
         await driveSay('Pausiert. Sag weiter, wenn es weitergehen soll.', true);
         while (run.paused && alive()) {
-          const cmd = driveParseCommand(await driveListen(30000, 'de-DE', heard));
+          const cmd = driveParseCommand(await driveHear(30000, 'de-DE', heard));
           if (cmd === 'stop') run.stop = true;
           if (cmd === 'resume') run.paused = false;
         }
@@ -3040,7 +3162,7 @@ views.drive = function (root) {
       paint(it.rev ? 'Was heißt das?' : 'Ich höre zu …', q.text, 'live');
       // Deutsche Antwort nicht als Befehl werten: „la pausa“ → „Pause“ würde sonst anhalten
       const isSent = !it.rev && !isWordId(id);
-      const ans = await driveListen(driveAnswerMs(a.text, isSent), it.rev ? 'de-DE' : langCode(), heard, isSent ? DRIVE_SETTLE_MS : DRIVE_WORD_SETTLE_MS, !it.rev, false, 'answer');
+      const ans = await driveHear(driveAnswerMs(a.text, isSent), it.rev ? 'de-DE' : langCode(), heard, isSent ? DRIVE_SETTLE_MS : DRIVE_WORD_SETTLE_MS, !it.rev, false, 'answer');
       const c1 = it.rev ? null : driveParseCommand(ans, true);
       if (c1 === 'stop') run.stop = true;
       if (c1 === 'pause') run.paused = true;
@@ -3054,14 +3176,18 @@ views.drive = function (root) {
       let r = null;
       // Keine gesprochene Nachfrage: Doppelpiep, zuhören, mehrere Erkennungs-Varianten auswerten.
       // Nichts Verwertbares → Doppelpiep noch einmal und ein zweiter Versuch.
+      run.tap = null;
+      rateRow.hidden = false;
       for (let attempt = 0; attempt < 2 && r === null && !broken(); attempt++) {
-        const t = await driveListen(DRIVE_RATE_MS, 'de-DE', heard, 0, true, true, 'rating');
+        const t = await driveHear(DRIVE_RATE_MS, 'de-DE', heard, 0, true, true, 'rating');
         const cmd = driveParseCommand(t);
-        if (cmd === 'stop') run.stop = true;
+        if (run.tap !== null) r = run.tap; // Knopf statt Sprache
+        else if (cmd === 'stop') run.stop = true;
         else if (cmd === 'pause') run.paused = true;
         else if (/sp(ä|ae)ter/.test(t)) r = 'later';
         else r = driveParseRating(t);
       }
+      rateRow.hidden = true;
       if (broken()) continue;
       queue.shift();
       if (r === 'later') {
@@ -3092,6 +3218,7 @@ views.drive = function (root) {
 
     const finished = !queue.length;
     const stillHere = driveRun === run;
+    const noVoice = !!(run.told && run.told.voice);
     driveStop();
     persist();
     if (syncCfg.token) syncNow();
@@ -3099,8 +3226,134 @@ views.drive = function (root) {
     paint(finished ? 'Fertig' : 'Beendet', `${stats.ok} gewusst · ${stats.again} nochmal${stats.skipped ? ` · ${stats.skipped} ohne Bewertung` : ''}${stats.later ? ` · ${stats.later} später` : ''}`);
     $('#dv-pause', root).hidden = true;
     $('#dv-end', root).hidden = true;
-    speak(finished ? 'Alle fälligen Wiederholungen geschafft.' : 'Auto-Modus beendet.', { lang: 'de' });
+    if (!noVoice) speak(finished ? 'Alle fälligen Wiederholungen geschafft.' : 'Auto-Modus beendet.', { lang: 'de' });
   };
+};
+
+// ---------- Gespräche (#dialog) ----------
+// Feste Alltagsgespräche (data/dialoge.js) mit Audiodateien: unabhängig von Browser-Stimme und Mikrofon, ohne Kosten.
+// Anhören = Endlosschleife. Mitsprechen: Runde 1 nachsprechen → 2 nur deutscher Hinweis → 3 ohne Hilfe (dann Runde 3 weiter).
+// Bewusst kein Mikrofon: Die Antwort wird nicht bewertet, danach kommt die Musterantwort zum Vergleichen.
+function dialoge() { return (window.DIALOGE && window.DIALOGE[settings.lang]) || []; }
+const DLG_ROUNDS = ['Runde 1 · nachsprechen', 'Runde 2 · deutscher Hinweis', 'Runde 3 · ohne Hilfe'];
+function dlgClip(d, i, l) { return `audio/dlg/${d.id}-${i}-${l}.mp3`; }
+function dlgAnswerMs(text, slow) { return Math.round((1800 + 550 * text.split(/\s+/).length) * (slow ? 1.6 : 1)); }
+
+views.dialog = function (root, arg) {
+  const all = dialoge();
+  const d = all.find(x => x.id === arg);
+  const cnt = load('sl.dlg', {});
+  if (!d) {
+    root.innerHTML = `
+      <h1>🗣️ Gespräche</h1>
+      <div class="seg"><button data-go="#drive">🧠 Karten</button><button class="on">🗣️ Gespräche</button></div>
+      ${all.length ? `<p class="muted small">Kurze Gespräche für Arbeit und Alltag. Nimm eins und wiederhole es, bis es von allein kommt. Danach: den ersten Satz bei einem echten Menschen ausprobieren.</p>
+      ${all.map(x => `<a class="card step" href="#dialog/${x.id}"><div class="num">${x.icon}</div>
+        <div class="grow"><b>${esc(x.title)}</b><div class="meta">${esc(x.info)}${cnt[x.id] ? ` · ${cnt[x.id]}× mitgesprochen` : ''}</div></div><div>›</div></a>`).join('')}
+      <button class="btn big" id="dg-load">⬇️ Alle fürs Auto laden (ca. 4 MB)</button>` : '<p class="muted">Gibt es bisher nur für Italienisch.</p>'}`;
+    bindGo(root);
+    const b = $('#dg-load', root);
+    if (b) b.onclick = async () => {
+      b.disabled = true;
+      const files = all.flatMap(x => x.lines.flatMap((_, i) => [dlgClip(x, i, 'it'), dlgClip(x, i, 'de')]));
+      let n = 0, bad = 0;
+      const work = async () => { for (let f; (f = files.shift());) { try { await clipUrl(f); } catch (e) { bad++; } b.textContent = `Lade … ${++n}`; } };
+      await Promise.all([work(), work(), work(), work()]);
+      b.disabled = bad === 0;
+      b.textContent = bad ? `${bad} fehlen – nochmal versuchen` : '✓ Alle geladen, gehen jetzt ohne Internet';
+    };
+    return;
+  }
+  const opts = Object.assign({ de: true, slow: true, next: false }, load('sl.dlgopt', {}));
+  root.innerHTML = `
+    <div class="row between"><h1>${d.icon} ${esc(d.title)}</h1><a class="btn small" href="#dialog">Alle</a></div>
+    <div id="dg-setup">
+      <label class="inline"><input type="checkbox" id="dg-de" ${opts.de ? 'checked' : ''}> Beim Anhören auch Deutsch</label>
+      <label class="inline"><input type="checkbox" id="dg-slow" ${opts.slow ? 'checked' : ''}> Mehr Zeit und langsamer</label>
+      <label class="inline"><input type="checkbox" id="dg-next" ${opts.next ? 'checked' : ''}> Danach nächstes Gespräch (sonst dieses wiederholen)</label>
+      <div class="row" style="margin:12px 0">
+        <button class="btn drive-btn grow" id="dg-listen">🎧 Anhören</button>
+        <button class="btn primary drive-btn grow" id="dg-speak">🗣️ Mitsprechen</button>
+      </div>
+      <p class="muted small">Mitsprechen: Nach dem Piep bist du dran, danach hörst du die Musterantwort. Runde 1 nachsprechen, Runde 2 nur deutscher Hinweis, Runde 3 ohne Hilfe. Es muss nicht wortgleich sein. Das Mikrofon ist aus, deine Antwort wird nicht geprüft.</p>
+      <ul class="list">${d.lines.map(([s, t, de]) => `<li><div class="grow"><div class="t">${s === 'm' ? '🫵 ' : ''}${esc(t)}</div><div class="d">${esc(de)}</div></div></li>`).join('')}</ul>
+    </div>
+    <div class="drive" id="dg-play" hidden>
+      <div class="muted small" id="dg-round"></div>
+      <div class="drive-main"><div id="dg-phase" class="drive-phase"></div><div id="dg-text" class="drive-text"></div><div id="dg-de-text" class="muted"></div></div>
+      <div class="row"><button class="btn drive-btn grow" id="dg-pause">Pause</button><button class="btn drive-btn grow" id="dg-skip">Weiter ⏭</button><button class="btn drive-btn grow" id="dg-end">Beenden</button></div>
+    </div>`;
+  ['de', 'slow', 'next'].forEach(k => { $('#dg-' + k, root).onchange = e => { opts[k] = e.target.checked; save('sl.dlgopt', opts); }; });
+
+  const play = async (speakMode) => {
+    driveStop();
+    const run = driveRun = { stop: false, paused: false, abort: null, wake: null };
+    listening = true;
+    let cur = d;
+    const alive = () => driveRun === run && !run.stop;
+    const rate = opts.slow ? 0.85 : 1;
+    const set = (id, t) => { const e = $(id, root); if (e) e.textContent = t; };
+    const paint = (phase, t, de, live) => { set('#dg-phase', phase); set('#dg-text', t); set('#dg-de-text', de); const p = $('#dg-phase', root); if (p) p.classList.toggle('live', !!live); };
+    $('#dg-setup', root).hidden = true;
+    $('#dg-play', root).hidden = false;
+    const btnP = $('#dg-pause', root);
+    btnP.onclick = () => { run.paused = !run.paused; btnP.textContent = run.paused ? 'Fortsetzen' : 'Pause'; run.abort && run.abort(); };
+    $('#dg-skip', root).onclick = () => { run.abort && run.abort(); };
+    $('#dg-end', root).onclick = () => { run.stop = true; run.abort && run.abort(); };
+    await driveWake();
+    const gap = ms => new Promise(res => {
+      if (!alive()) { res(); return; }
+      const end = () => { clearTimeout(t); if (run.abort === end) run.abort = null; res(); };
+      const t = setTimeout(end, ms);
+      run.abort = end;
+    });
+    const held = async () => { while (run.paused && alive()) await wait(200); };
+    // Unterbricht „Pause“ einen Schritt, läuft er nach „Fortsetzen“ nochmal von vorn
+    const step = async fn => { do { await held(); if (!alive()) return; await fn(); } while (run.paused && alive()); };
+    const clip = (i, l) => step(async () => {
+      if (await driveClip(dlgClip(cur, i, l), l === 'it' ? rate : 1) || !alive() || run.paused) return;
+      await driveSay(cur.lines[i][l === 'it' ? 1 : 2], l === 'de'); // Datei nicht ladbar → Browser-Stimme
+    });
+    const turn = (i, hint) => step(async () => {
+      const [, t, de] = cur.lines[i];
+      paint('Du bist dran', hint === 0 ? t : '', hint < 2 ? de : '', true);
+      await driveBeep('answer');
+      if (alive() && !run.paused) await gap(dlgAnswerMs(t, opts.slow));
+    });
+    let round = 0;
+    while (alive()) {
+      cur.lines.forEach((_, i) => ['it', 'de'].forEach(l => clipUrl(dlgClip(cur, i, l)).catch(() => {})));
+      set('#dg-round', `${cur.icon} ${cur.title} · ${speakMode ? DLG_ROUNDS[round] : 'Anhören'}`);
+      if (speakMode) { paint(DLG_ROUNDS[round], '', ''); await step(() => driveClip(`audio/sys/r${round + 1}.mp3`)); }
+      for (let i = 0; i < cur.lines.length && alive(); i++) {
+        const [s, t, de] = cur.lines[i];
+        if (!speakMode || s === 'p') {
+          paint(s === 'p' ? 'Gegenüber' : 'Du', t, !speakMode && !opts.de ? '' : speakMode && round === 2 ? '' : de);
+          await clip(i, 'it');
+          if (speakMode ? round === 0 : opts.de) await clip(i, 'de');
+          await gap(speakMode ? 300 : 700);
+          continue;
+        }
+        if (round < 2) { paint('Sag auf Italienisch', round === 0 ? t : '', de); await clip(i, 'de'); }
+        if (round === 0) { paint('Hör zu', t, de); await clip(i, 'it'); }
+        if (alive()) await turn(i, round);
+        if (round > 0 && alive()) { paint('Musterantwort', t, de); await clip(i, 'it'); }
+        await gap(400);
+      }
+      if (!alive()) break;
+      if (speakMode) { const c = load('sl.dlg', {}); c[cur.id] = (c[cur.id] || 0) + 1; save('sl.dlg', c); }
+      const roundsDone = !speakMode || round === 2;
+      if (opts.next && roundsDone) { cur = all[(all.indexOf(cur) + 1) % all.length]; round = 0; }
+      else if (speakMode && round < 2) round++;
+      await gap(1500);
+    }
+    if (driveRun !== run) return; // Ansicht wurde verlassen
+    driveStop();
+    persist();
+    if (cur !== d) location.hash = '#dialog/' + cur.id; else views.dialog(root, d.id);
+  };
+  $('#dg-listen', root).onclick = () => play(false);
+  $('#dg-speak', root).onclick = () => play(true);
 };
 
 let listenToken = null;
@@ -3120,6 +3373,7 @@ function listenSeg(active) {
     <button data-go="#listen/words" class="${active === 'words' ? 'on' : ''}">🧠 Wörter</button>
     <button data-go="#listen/check" class="${active === 'check' ? 'on' : ''}">👂 Check</button>
     <button data-go="#listen/stories" class="${active === 'stories' ? 'on' : ''}">🎭 Dialoge</button>
+    ${dialoge().length ? '<button data-go="#dialog">🗣️ Gespräche</button>' : ''}
   </div>`;
 }
 
@@ -6041,8 +6295,8 @@ function route() {
   let view = views[name] ? name : 'home';
   if (view === 'talk' && talkLocked() && arg !== 'setup') view = 'locked';
   applyLock();
-  activeStep = view === 'builder' || view === 'grammar' || view === 'here' ? 'islands' : view === 'texts' || view === 'read' ? 'listen' : view === 'talk' ? 'talk' : STEPS.some(s => s.key === view) ? view : null;
-  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' ? 'home' : view;
+  activeStep = view === 'builder' || view === 'grammar' || view === 'here' ? 'islands' : view === 'texts' || view === 'read' || view === 'dialog' ? 'listen' : view === 'talk' ? 'talk' : STEPS.some(s => s.key === view) ? view : null;
+  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' ? 'home' : view === 'dialog' ? 'listen' : view;
   $$('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const root = $('#view');
   views[view](root, arg);

@@ -104,3 +104,6 @@ Je ~1500 Wörter (Italienisch, Englisch britisch), sortiert nach Häufigkeit lau
 
 ## Import-Format
 Eine Zeile pro Eintrag: `Zielsprache | Deutsch` (auch `;` oder Tab).
+
+## 🗣️ Gespräche (Italienisch)
+Startseite → „Gespräche üben“. 12 kurze Alltagsgespräche: anhören (Endlosschleife) oder mitsprechen (Runde 1 nachsprechen, 2 nur deutscher Hinweis, 3 ohne Hilfe). Kostenlos, ohne Mikrofon. „Alle fürs Auto laden“ einmal im WLAN antippen, dann geht es ohne Internet.

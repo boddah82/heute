@@ -65,12 +65,15 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 
 - 11.12.2026: Auto-Modus meldet stumme Browser-Stimme und Mikrofonfehler (vorher lief er lautlos weiter), Knöpfe Falsch/Teils/Richtig; neu 🗣️ Gespräche (`#dialog`): 12 feste italienische Alltagsgespräche zum Anhören und Mitsprechen, Audiodateien, kein Mikrofon, keine Kosten.
 
+- 13.12.2026: 🎙 Sprechen (`#speak`): großer Knopf oben auf der Startseite, eine zufällige Alltagslage (Bar, Arzt, Vermieter …), gesprochenes Gespräch mit Claude Haiku 5.5 (günstigstes Modell, geschätzt unter 1 Cent pro Gespräch), danach 2–3 bessere Sätze mit „💡 Warum so?“ automatisch in der Satz-Wiederholung (Insel „Sprechen“, kommen zuerst dran).
+
 ## 7. Offene Punkte
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
 - Gespräche: Italienisch nicht von Muttersprachler geprüft.
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.
 - Alter Test zum Einstufungstest stürzt seit der Effizienz-Änderung ab (Hilfsfunktion fehlt). App nicht betroffen. Reparieren noch nicht entschieden.
 - #46 Beispielsätze mit echter Claude-API noch ungetestet.
+- 🎙 Sprechen nur simuliert getestet; Italienisch-Qualität von Haiku 5.5 und echte Kosten pro Gespräch unbestätigt.
 - Nie echt getestet (nur simuliert): Claude-API, Mikrofon/Kamera, Gerätestimmen, Gist-Sync.
 - Bilder/Orte/Tagesauftrag (02.11.2026) nur simuliert getestet; Emoji-Darstellung hängt vom Gerät ab.
 - Leises Sprechen wird im Auto schlecht erkannt (Rückmeldung 04.11.) – Chrome-Erkennung hat keine Empfindlichkeits-Einstellung.

@@ -923,7 +923,7 @@ function recallSession(root, ids, cfg) {
     const it = big === 'target' ? numberCard(raw) : Object.assign({}, raw, { t: numText(raw.t) });
     const cx = !helpW && cfg.ctx && cfg.ctx(id);
     steps.begin(id);
-    const m = big === 'target' ? splitMeaning(it.d, id) : { de: it.d };
+    const m = big === 'target' ? splitMeaning(it.d, id) : { de: it.d, ctx: it.why || '' }; // why: Lehrer-Erklärung (Sätze aus „Sprechen“)
     const emo = big === 'target' ? wordEmoji(id) : ''; // im Hören (rev) erst auf der Lösung, sonst verrät es die Antwort
     root.innerHTML = `
       ${bite ? bite.head(it.isNew) : `<div class="row between muted small"><span>${queue.length} übrig</span>${it.isNew ? '<span class="pill">neu</span>' : ''}</div>`}
@@ -1364,6 +1364,7 @@ views.home = function (root) {
   root.innerHTML = `
     <h1>${LANGS[settings.lang].flag} Heute</h1>
     ${voiceNotice()}
+    ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     <div class="card">
       <div class="row between"><b>${total} / ${goalMin()} Minuten</b><span class="muted small">🔥 ${streakInfo().days} Tage in Folge · 🃏 ${streakInfo().jokersLeft} Joker</span></div>
       <div class="progress" style="margin-top:8px"><div style="width:${Math.min(100, total / goalMin() * 100)}%"></div></div>
@@ -2723,7 +2724,7 @@ views.review = function (root) {
   const due = dueIds(id => id.startsWith('s:') && byId[id] && laterOk(byId[id]));
   const len = s => s.t.split(/\s+/).length;
   const newOnes = sentences.filter(s => !state.srs[s.id] && laterOk(s) && !s.partOf)
-    .map((s, i) => ({ s, i })).sort((a, b) => (len(a.s) > LONG_SENT) - (len(b.s) > LONG_SENT) || a.i - b.i).map(x => x.s)
+    .map((s, i) => ({ s, i })).sort((a, b) => (b.s.prio || 0) - (a.s.prio || 0) || (len(a.s) > LONG_SENT) - (len(b.s) > LONG_SENT) || a.i - b.i).map(x => x.s)
     .slice(0, Math.max(0, settings.newSentences - l.newSent)).map(s => s.id);
   const ids = withParts(mixNew(due, newOnes));
   root.innerHTML = `
@@ -2741,7 +2742,7 @@ views.review = function (root) {
     split: true,
     emptyText: 'Nichts fällig. Neue Sätze kommen aus deinen Sprachinseln.',
     doneExtra: `<a class="btn big" href="#shadow">Weiter zum Shadowing</a>`,
-    get: id => { const s = byId[id] || findSentence(id); return s && { t: s.t, d: s.d, isNew: !state.srs[id], note: state.notes[id] }; },
+    get: id => { const s = byId[id] || findSentence(id); return s && { t: s.t, d: s.d, why: s.why, isNew: !state.srs[id], note: state.notes[id] }; },
     gloss: id => { const s = findSentence(id); return s && s.gloss && s.gloss.length ? s.gloss : null; },
     check: checkSentenceUI,
   });
@@ -5435,7 +5436,8 @@ function levelTest(root) {
 const TALK_MODELS = {
   'claude-opus-5-5': { name: 'Claude Opus 5.5 (beste Qualität)', in: 4, out: 20, fallback: true, effort: true },
   'claude-sonnet-5-5': { name: 'Claude Sonnet 5.5 (günstiger)', in: 2, out: 10, fallback: true, effort: true },
-  'claude-haiku-4-5': { name: 'Claude Haiku 4.5 (am günstigsten)', in: 1, out: 5, fallback: false, effort: false },
+  'claude-haiku-5-5': { name: 'Claude Haiku 5.5 (am günstigsten)', in: 0.1, out: 0.5, fallback: false, effort: true },
+  'claude-haiku-4-5': { name: 'Claude Haiku 4.5 (älter)', in: 1, out: 5, fallback: false, effort: false },
 };
 const SCENARIOS = {
   describe: { label: '🔎 Beschreiben', it: 'Description practice ("describe what you see"). Give the learner a small real-world mission: ask them to look around them or go outside and find one concrete thing that suits their level (e.g. the grass, a tree, a cup, the sky, their shoes, a car). Ask them to describe it in 2–3 short sentences: colour, where it is, size or shape, and whether they like it. After each description: react briefly and naturally, then ask ONE follow-up question about the same thing (Where exactly is it? What is next to it? Is it big or small? What is it for?). After 2–3 follow-up questions, give a new mission with a different thing. If the learner sends a photo, use it and ask about details you can actually see in it.' },
@@ -5561,9 +5563,10 @@ function addUsage(model, usage) {
   save('sl.usage', u);
   return usd;
 }
-async function callClaude(system, messages, schema, maxTokens) {
+// opts.model / opts.effort: für einzelne Funktionen fest vorgegeben (z. B. „Sprechen“ immer mit dem günstigsten Modell)
+async function callClaude(system, messages, schema, maxTokens, opts = {}) {
   const { Anthropic, client } = await claudeClient();
-  const model = TALK_MODELS[settings.talkModel] ? settings.talkModel : 'claude-opus-5-5';
+  const model = TALK_MODELS[opts.model] ? opts.model : TALK_MODELS[settings.talkModel] ? settings.talkModel : 'claude-opus-5-5';
   const m = TALK_MODELS[model];
   const params = {
     model,
@@ -5572,7 +5575,7 @@ async function callClaude(system, messages, schema, maxTokens) {
     messages,
     cache_control: { type: 'ephemeral' },
     // Mittlerer Denkaufwand: sorgfältigere, natürlichere Sätze (etwas teurer und langsamer als „low“)
-    output_config: Object.assign({ format: { type: 'json_schema', schema } }, m.effort ? { effort: 'medium' } : {}),
+    output_config: Object.assign({ format: { type: 'json_schema', schema } }, m.effort ? { effort: opts.effort || 'medium' } : {}),
   };
   let res;
   try {
@@ -5621,6 +5624,8 @@ function talkSetup(root) {
     talkCfg.key = $('#k', root).value.trim();
     saveTalkCfg();
     toast(talkCfg.key ? 'Gespeichert' : 'Kein Schlüssel');
+    const back = sessionStorage.getItem('sl.setupBack');
+    if (back && talkCfg.key) { sessionStorage.removeItem('sl.setupBack'); location.hash = back; return; }
     if (talkCfg.key && talkLocked()) location.hash = '#listen/stories';
     else if (talkCfg.key) { if (location.hash === '#talk') route(); else location.hash = '#talk'; }
   };
@@ -5885,6 +5890,274 @@ async function talkFeedback(root, t) {
       $('#keep', root).disabled = true;
     };
   }
+}
+
+// ---------- 🎙 Sprechen ----------
+// Ein Knopf, kein Auswählen: Claude spielt eine Alltagslage (Bar, Arzt, Vermieter …), du antwortest per Sprache.
+// Danach 2–3 Sätze, die besser geklungen hätten → Insel „Sprechen“ → normale Satz-Wiederholung (4 Knöpfe, SM-2).
+// Immer das günstigste Modell mit wenig Denkaufwand, kurze Antworten, keine Korrekturen während des Gesprächs.
+const SPEAK_MODEL = 'claude-haiku-5-5';
+const SPEAK_TURNS = 6; // nach so vielen Antworten beendet Claude die Szene
+const SPEAK_MAX = 10; // harte Grenze, falls die Szene nicht endet
+const SPEAK_SITUATIONS = [
+  { id: 'bar', label: '☕ In der Bar', role: 'You are the barista in a busy bar (café) in {city}. The learner is a customer who wants to order something to drink and maybe to eat, and then pay.' },
+  { id: 'doctor', label: '🩺 Beim Arzt', role: 'You are a family doctor in {city}. The learner is a patient with a common, harmless problem (for example back pain, a cold or trouble sleeping). Ask what is wrong and since when, and give simple advice. Keep it light and not alarming.' },
+  { id: 'landlord', label: '🏠 Anruf beim Vermieter', role: 'You are the learner\'s landlord in {city}. The learner phones you because something in the flat is broken (heating, washing machine, a leaking tap …). Ask questions and agree on when someone will come.' },
+  { id: 'customer', label: '🛍️ Umtauschen im Laden', role: 'You are a shop assistant in {city}. The learner wants to exchange or return something they bought (wrong size, broken). Ask for the receipt and offer options.' },
+  { id: 'restaurant', label: '🍝 Im Restaurant', role: 'You are a waiter in a restaurant in {city}. The learner arrives without a reservation, orders food and drinks and later asks for the bill.' },
+  { id: 'pharmacy', label: '💊 In der Apotheke', role: 'You are a pharmacist in {city}. The learner needs something for a headache, a cold or a small cut. Ask a few simple questions and explain how to take it.' },
+  { id: 'station', label: '🚆 Am Bahnhof', role: 'You work at the ticket counter of the train station in {city}. The learner wants a ticket to a nearby town. Talk about times, platform, price and return ticket.' },
+  { id: 'neighbour', label: '👋 Nachbar im Treppenhaus', role: 'You are a friendly neighbour in {city} who meets the learner on the stairs. Small talk: weather, weekend, work, how long they have lived here.' },
+  { id: 'phone', label: '📞 Tisch reservieren', role: 'You answer the phone at a restaurant in {city}. The learner calls to book a table: day, time, number of people, name.' },
+  { id: 'hotel', label: '🏨 Problem im Hotel', role: 'You are a hotel receptionist in {city}. The learner comes to the desk with a problem in their room (noise, no hot water, wifi not working). Apologise and find a solution.' },
+];
+const SPEAK_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['reply', 'translation', 'suggestion', 'done'],
+  properties: {
+    reply: { type: 'string' },
+    translation: { type: 'string' },
+    suggestion: { type: 'object', additionalProperties: false, required: ['t', 'de'], properties: { t: { type: 'string' }, de: { type: 'string' } } },
+    done: { type: 'boolean' },
+  },
+};
+const SPEAK_FB_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['summary', 'sentences'],
+  properties: {
+    summary: { type: 'string' },
+    sentences: {
+      type: 'array',
+      items: { type: 'object', additionalProperties: false, required: ['said', 't', 'd', 'why'], properties: { said: { type: 'string' }, t: { type: 'string' }, d: { type: 'string' }, why: { type: 'string' } } },
+    },
+  },
+};
+let speakBusy = false;
+let speakNextId = null; // Lage, die der Startbildschirm gerade anbietet
+function loadSpeak() { return load('sl.speak.' + settings.lang, null); }
+function saveSpeak(t) { if (t) save('sl.speak.' + settings.lang, t); else localStorage.removeItem('sl.speak.' + settings.lang); }
+function speakSit(id) { return SPEAK_SITUATIONS.find(x => x.id === id) || SPEAK_SITUATIONS[0]; }
+function speakPick(not) {
+  const list = SPEAK_SITUATIONS.filter(x => x.id !== not && x.id !== load('sl.speaklast', ''));
+  return list[Math.floor(Math.random() * list.length)].id;
+}
+// Kosten in US-Cent, deutsch formatiert
+function centText(usd) {
+  const c = usd * 100;
+  return c < 0.1 ? 'unter 0,1 Cent' : '≈ ' + c.toFixed(1).replace('.', ',') + ' Cent';
+}
+function renderSpeakIfOpen() { if (location.hash.startsWith('#speak')) views.speak($('#view'), location.hash.split('/')[1]); }
+
+views.speak = function (root, arg) {
+  if (talkLocked()) { views.locked(root); return; }
+  if (!talkCfg.key) { speakNoKey(root); return; }
+  const t = loadSpeak();
+  if (arg === 'feedback' && t) { speakFeedback(root, t); return; }
+  if (t) { speakChat(root, t); return; }
+  speakStart(root);
+};
+
+function speakNoKey(root) {
+  root.innerHTML = `
+    <h1>🎙 Sprechen</h1>
+    <div class="card stack">
+      <p>Hier redest du mit Claude in einer Alltagslage – in der Bar, beim Arzt, mit dem Vermieter. Danach bekommst du 2–3 Sätze, die besser geklungen hätten, und die kommen automatisch in deine Wiederholung.</p>
+      <p>Dafür braucht die App einmal deinen API-Schlüssel (Guthaben auf console.anthropic.com).</p>
+      <p class="muted small">Ein Gespräch kostet geschätzt unter 1 Cent (günstigstes Modell Claude Haiku 5.5: 0,10 $ pro 1 Mio. Wörter-Teile rein, 0,50 $ raus).</p>
+      <a class="btn primary big" href="#talk/setup" id="sp-setup">Schlüssel einrichten</a>
+    </div>`;
+  $('#sp-setup', root).onclick = () => sessionStorage.setItem('sl.setupBack', '#speak');
+}
+
+function speakStart(root) {
+  if (!speakNextId) speakNextId = speakPick();
+  const sit = speakSit(speakNextId);
+  const month = new Date().toISOString().slice(0, 7);
+  const spent = load('sl.usage', {})[month] || 0;
+  root.innerHTML = `
+    <h1>🎙 Sprechen</h1>
+    ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung – du kannst tippen. Zum Sprechen Chrome (Android/PC) oder Safari (iPhone) nutzen.</div>' : ''}
+    <div class="card" style="text-align:center">
+      <div class="muted small">Deine Lage</div>
+      <div style="font-size:26px;font-weight:700;margin:8px 0">${esc(sit.label)}</div>
+      <div class="muted small">${LANGS[settings.lang].flag} auf ${LANGS[settings.lang].name} · ${SPEAK_TURNS} Antworten von dir · Claude fängt an</div>
+    </div>
+    <button class="btn primary big" id="sp-go" style="padding:20px;font-size:20px">▶ Los</button>
+    <button class="btn big" id="sp-other" style="margin-top:8px">🎲 Andere Lage</button>
+    <p class="muted small" style="margin-top:12px">Claude spricht, dann geht dein Mikro an. Antworte, so gut es geht – Fehler sind egal, Pausen auch. Tippe „✓ Fertig“, wenn du fertig bist. Am Ende: 2–3 Sätze, die besser geklungen hätten. Die kommen automatisch in deine Satz-Wiederholung.</p>
+    <p class="muted small">Kosten: geschätzt unter 1 Cent pro Gespräch (Claude Haiku 5.5). Diesen Monat auf diesem Gerät: ${centText(spent)}.</p>`;
+  $('#sp-other', root).onclick = () => { speakNextId = speakPick(speakNextId); speakStart(root); };
+  $('#sp-go', root).onclick = () => {
+    if (speakBusy) return;
+    save('sl.speaklast', sit.id);
+    speakNextId = null;
+    const t = { sit: sit.id, system: speakSystem(sit), messages: [], turns: [], cost: 0, n: 0, started: Date.now() };
+    saveSpeak(t);
+    route();
+    speakSend(t, settings.lang === 'it' ? 'Inizia tu, per favore.' : 'Please start.', true);
+  };
+}
+
+function speakSystem(sit) {
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  const p = settings.profile;
+  const known = knownWordList(200);
+  return `You play a short spoken role-play with a German-speaking learner of ${lang} (estimated level ${talkStage().id}). Everything is spoken: your reply is read aloud by text-to-speech and the learner answers by voice through speech recognition, so ignore missing punctuation, capitals and obvious recognition glitches.
+Learner: ${p.name || 'unknown name'}${settings.lang === 'it' ? `, ${p.gender === 'f' ? 'female' : 'male'} (use matching endings)` : ''}. The learner plays themselves.
+Situation: ${sit.role.replace('{city}', settings.lang === 'it' ? 'Rome' : 'London')} Stay in role the whole time.
+Some words the learner knows (orientation only): ${known.length ? known.join(', ') : 'very few'}.
+${settings.teen ? '\n' + TEEN_RULES + '\n' : ''}
+Rules:
+- "reply": only ${lang}, natural and idiomatic, exactly as a native speaker would say it in this situation; naturalness comes before using known words. Short: 1–2 sentences, at most about 25 words. End with a question or something the learner has to react to.
+- Do not correct the learner during the conversation; carry on naturally. If you did not understand, ask back as a real person would. If the learner uses German, react in role and continue in ${lang}.
+- "translation": German translation of "reply".
+- "suggestion": one short, natural ${lang} answer the learner could give next, at their level ("t"), with its German translation ("de"). It is only shown if they get stuck.
+- "done": true only when you have closed the scene, otherwise false.`;
+}
+
+async function speakSend(t, text, hidden) {
+  if (speakBusy) return;
+  speakBusy = true;
+  if (!hidden) { t.n = (t.n || 0) + 1; t.turns.push({ role: 'me', text }); }
+  const close = !hidden && t.n >= SPEAK_TURNS;
+  t.messages.push({ role: 'user', content: close ? [{ type: 'text', text }, { type: 'text', text: '[This was the learner\'s last answer: close the scene now, in role, in one or two sentences, and set "done" to true.]' }] : text });
+  saveSpeak(t);
+  renderSpeakIfOpen();
+  try {
+    const { data, content, cost } = await callClaude(t.system, t.messages, SPEAK_SCHEMA, 3000, { model: SPEAK_MODEL, effort: 'low' });
+    t.messages.push({ role: 'assistant', content });
+    t.cost += cost;
+    t.turns.push({ role: 'ai', text: data.reply, tr: data.translation });
+    t.sug = data.suggestion && data.suggestion.t ? data.suggestion : null;
+    t.hint = false;
+    t.done = !!data.done || close || t.n >= SPEAK_MAX;
+    if (!hidden) addXP(5);
+    saveSpeak(t);
+    speakBusy = false;
+    renderSpeakIfOpen();
+    speak(data.reply, {
+      onend: () => {
+        if (!location.hash.startsWith('#speak') || location.hash === '#speak/feedback' || speakBusy) return;
+        const cur = loadSpeak();
+        if (!cur) return;
+        if (cur.done) { location.hash = '#speak/feedback'; return; }
+        const b = $('#sp-mic');
+        if (b && !activeDictation) b.click();
+      },
+    });
+  } catch (e) {
+    t.messages.pop();
+    if (!hidden) { t.turns.pop(); t.n--; }
+    if (!t.messages.length) saveSpeak(null); else saveSpeak(t);
+    speakBusy = false;
+    toast(e.message);
+    renderSpeakIfOpen();
+  }
+}
+
+function speakChat(root, t) {
+  const sit = speakSit(t.sit);
+  root.innerHTML = `
+    <div class="row between"><b>🎙 ${esc(sit.label)}</b><span class="muted small">${t.n || 0}/${SPEAK_TURNS} · ${centText(t.cost)}</span></div>
+    <div class="chat" id="chat" style="margin-top:10px">
+      ${t.turns.map((x, i) => x.role === 'me' ? `<div class="bubble me">${esc(x.text)}</div>` : `
+        <div class="bubble">${esc(x.text)}
+          <div class="tr" id="sp-tr-${i}" hidden>${esc(x.tr)}</div>
+          <div class="tools"><button class="btn small" data-play="${i}">🔊</button><button class="btn small" data-tr="${i}">DE</button></div>
+        </div>`).join('')}
+      ${speakBusy ? '<div class="typing">… antwortet</div>' : ''}
+    </div>
+    <div class="talkbar">
+      ${t.done ? '<button class="btn primary big" id="sp-fb">📝 Auswertung: bessere Sätze</button>' : `
+        ${t.sug && !speakBusy ? `<div class="card small" id="sp-hintbox" style="margin-bottom:6px;padding:10px 12px"${t.hint ? '' : ' hidden'}><b>${esc(t.sug.t)}</b> <button class="btn small" id="sp-hint-say">🔊</button><br><span class="muted">${esc(t.sug.de)}</span></div>
+          ${t.hint ? '' : '<button class="btn small" id="sp-help" style="margin-bottom:6px">💡 Hilfe</button>'}` : ''}
+        ${SR ? '<button class="btn primary big" id="sp-mic" style="padding:18px;font-size:20px">🎙 Antworten</button><p class="muted small" id="sp-live" style="margin:4px 0 0">Pausen sind okay – tippe „✓ Fertig“, wenn du fertig bist.</p>' : ''}
+        <div class="row" style="margin-top:6px"><input type="text" id="sp-text" class="grow" placeholder="oder tippen …"><button class="btn" id="sp-send">➤</button></div>
+        <div class="row" style="margin-top:6px"><button class="btn small" id="sp-end">Beenden & auswerten</button><button class="btn small danger" id="sp-drop">Abbrechen</button></div>`}
+    </div>`;
+  window.scrollTo(0, document.body.scrollHeight);
+  $$('[data-play]', root).forEach(b => { b.onclick = () => speak(t.turns[b.dataset.play].text); });
+  $$('[data-tr]', root).forEach(b => { b.onclick = () => { const el = $('#sp-tr-' + b.dataset.tr, root); el.hidden = !el.hidden; }; });
+  if ($('#sp-fb', root)) { $('#sp-fb', root).onclick = () => { location.hash = '#speak/feedback'; }; return; }
+  if ($('#sp-help', root)) $('#sp-help', root).onclick = () => { t.hint = true; saveSpeak(t); $('#sp-hintbox', root).hidden = false; $('#sp-help', root).remove(); };
+  if ($('#sp-hint-say', root)) $('#sp-hint-say', root).onclick = () => speak(t.sug.t);
+  const answer = text => { const cur = loadSpeak(); if (cur && !speakBusy && text) speakSend(cur, text); };
+  if ($('#sp-mic', root)) micToggle($('#sp-mic', root), '🎙 Antworten', answer, live => { $('#sp-live', root).textContent = live || '…'; });
+  const sendText = () => { const v = $('#sp-text', root).value.trim(); if (v && !speakBusy) { cancelDictation(); answer(v); } };
+  $('#sp-send', root).onclick = sendText;
+  $('#sp-text', root).addEventListener('keydown', e => { if (e.key === 'Enter') sendText(); });
+  $('#sp-end', root).onclick = () => {
+    cancelDictation(); stopAudio();
+    if (t.n) location.hash = '#speak/feedback'; else { saveSpeak(null); route(); }
+  };
+  $('#sp-drop', root).onclick = () => { cancelDictation(); stopAudio(); saveSpeak(null); route(); };
+}
+
+async function speakFeedback(root, t) {
+  if (!t.n) { saveSpeak(null); location.hash = '#speak'; return; }
+  const sit = speakSit(t.sit);
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  root.innerHTML = `<h1>📝 Bessere Sätze</h1><div class="card"><p class="typing">Claude sucht die Sätze heraus …</p></div>`;
+  const transcript = t.turns.map(x => (x.role === 'me' ? 'Learner: ' : 'Partner: ') + x.text).join('\n');
+  let fb;
+  try {
+    const r = await callClaude(
+      `${settings.teen ? TEEN_RULES + '\n\n' : ''}You coach a German-speaking ${lang} learner (level ${talkStage().id}) after a short spoken role-play. The goal is everyday speaking, not grammar knowledge.
+Pick the 2–3 learner answers where a better sentence helps most in real life (mistakes, unnatural or German-sounding phrasing, German words, or answers that were too short). For each:
+- "said": what the learner said, verbatim.
+- "t": how a native speaker would naturally say it in this situation – one short, reusable ${lang} sentence (max. about 12 words), natural and idiomatic. Write numbers as words.
+- "d": natural German translation of "t".
+- "why": explanation in simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (for example "avevo: -vo heißt ich, früher"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets.
+Ignore punctuation, capitals and likely speech-recognition glitches. If the learner spoke very well, still give 2 sentences that would sound even more native.
+"summary": 1–2 encouraging German sentences: what went well and one thing to watch.`,
+      [{ role: 'user', content: `Situation: ${sit.role.replace('{city}', settings.lang === 'it' ? 'Rome' : 'London')}\n\n${transcript}` }],
+      SPEAK_FB_SCHEMA, 3000, { model: SPEAK_MODEL, effort: 'low' });
+    fb = r.data;
+    t.cost += r.cost;
+  } catch (e) {
+    root.innerHTML = `<h1>📝 Bessere Sätze</h1><div class="card"><p>${esc(e.message)}</p><div class="row"><button class="btn" id="retry">Nochmal</button><button class="btn danger" id="drop">Ohne Auswertung beenden</button></div></div>`;
+    $('#retry', root).onclick = () => route();
+    $('#drop', root).onclick = () => { saveSpeak(null); location.hash = '#speak'; };
+    return;
+  }
+  // Sätze sofort in die Insel „Sprechen“ – neue Sätze daraus kommen in der Satz-Wiederholung zuerst dran (prio)
+  const id = 'speak-' + settings.lang;
+  let isl = state.islands.find(i => i.id === id);
+  if (!isl) { isl = { id, title: 'Sprechen', icon: '🎙', sentences: [], ts: Date.now() }; state.islands.push(isl); }
+  const sents = (fb.sentences || []).filter(s => s.t && s.t.trim()).slice(0, 3);
+  const ids = sents.map(s => {
+    const old = isl.sentences.find(x => x.t === s.t.trim());
+    if (old) return old.id;
+    const x = { id: 's:' + uid(), t: s.t.trim(), d: s.d.trim(), why: s.why.trim(), said: s.said, prio: 1, ts: Date.now() };
+    isl.sentences.push(x);
+    return x.id;
+  });
+  isl.ts = Date.now();
+  const l = dayLog();
+  l.talks = (l.talks || 0) + 1;
+  persist();
+  saveSpeak(null);
+  root.innerHTML = `
+    <h1>📝 Bessere Sätze</h1>
+    <div class="card"><p>${esc(fb.summary)}</p><p class="muted small">${esc(sit.label)} · ${t.n} Antworten von dir · Kosten ${centText(t.cost)}</p></div>
+    ${sents.length ? `<ul class="list card">${sents.map((s, i) => `<li><button class="btn small" data-p="${i}">🔊</button><div class="grow">
+        ${s.said ? `<div class="d" style="text-decoration:line-through">${esc(s.said)}</div>` : ''}
+        <div class="t">${esc(s.t)}</div><div class="d">${esc(s.d)}</div>
+        <div class="why small">💡 <b>Warum so?</b> ${esc(s.why)}</div></div></li>`).join('')}</ul>
+      <p class="muted small">✓ Schon in deiner Satz-Wiederholung (Insel „Sprechen“) – kommen bei den neuen Sätzen zuerst dran.</p>
+      <button class="btn primary big" id="sp-practice">▶ Gleich üben</button>` : ''}
+    <a class="btn big" href="#speak" style="display:block;margin-top:8px">🎙 Noch ein Gespräch</a>
+    <a class="btn big" href="#home" style="display:block;margin-top:8px">Fertig</a>`;
+  $$('[data-p]', root).forEach(b => { b.onclick = () => speak(sents[b.dataset.p].t); });
+  if ($('#sp-practice', root)) $('#sp-practice', root).onclick = () => {
+    root.innerHTML = '<h1>▶ Gleich üben</h1><div id="pane"></div>';
+    recallSession($('#pane', root), ids, {
+      big: 'sentence', introNew: true, wordHelp: true, typing: true,
+      emptyText: 'Diese Sätze sind schon in der Wiederholung.',
+      doneExtra: '<a class="btn big" href="#speak">🎙 Noch ein Gespräch</a>',
+      get: sid => { const s = findSentence(sid); return s && { t: s.t, d: s.d, why: s.why, isNew: !state.srs[sid], note: state.notes[sid] }; },
+      gloss: sid => { const s = findSentence(sid); return s && s.gloss && s.gloss.length ? s.gloss : null; },
+      check: checkSentenceUI,
+    });
+  };
 }
 
 views.awards = function (root) {
@@ -6294,9 +6567,10 @@ function route() {
   const [name, arg] = location.hash.slice(1).split('/');
   let view = views[name] ? name : 'home';
   if (view === 'talk' && talkLocked() && arg !== 'setup') view = 'locked';
+  if (view === 'speak' && talkLocked()) view = 'locked';
   applyLock();
-  activeStep = view === 'builder' || view === 'grammar' || view === 'here' ? 'islands' : view === 'texts' || view === 'read' || view === 'dialog' ? 'listen' : view === 'talk' ? 'talk' : STEPS.some(s => s.key === view) ? view : null;
-  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' ? 'home' : view === 'dialog' ? 'listen' : view;
+  activeStep = view === 'builder' || view === 'grammar' || view === 'here' ? 'islands' : view === 'texts' || view === 'read' || view === 'dialog' ? 'listen' : view === 'talk' || view === 'speak' ? 'talk' : STEPS.some(s => s.key === view) ? view : null;
+  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' || view === 'speak' ? 'home' : view === 'dialog' ? 'listen' : view;
   $$('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const root = $('#view');
   views[view](root, arg);

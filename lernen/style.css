@@ -249,3 +249,5 @@ mark { background: var(--accent-soft); color: var(--accent); font-weight: 700; b
 /* 🎙 Sprechen: großer Knopf oben auf der Startseite */
 .btn.speak-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 24px; padding: 18px; margin-bottom: 12px; text-decoration: none; text-align: center; }
 .btn.speak-btn span { font-size: 13px; font-weight: 400; opacity: .9; }
+.plan-step.done b, .plan-step.done .meta { opacity: .55; }
+.plan-step.done .num { color: var(--good); }

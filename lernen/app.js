@@ -49,6 +49,7 @@ function uid() { return Date.now().toString(36) + Math.random().toString(36).sli
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+function dayOf(ts) { const d = new Date(ts); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
 function today() {
   const d = new Date();
   return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
@@ -1087,6 +1088,63 @@ views.locked = function (root) {
     <p class="muted small">Freischalten unter Einstellungen → Eltern-Sperre, mit PIN.</p></div>`;
 };
 
+// ---------- 🧭 Wegweiser „Deine Lernzeit heute“ ----------
+// Vier Teile nach Paul Nations „vier Stränge“ (Idee aus Video, 18.12.2026), je etwa ein Viertel der Tageszeit:
+// Lesen (Input) → Nacherzählen mit Korrektur (Output) → Karten/Grammatik festigen → 4-3-2 (Flüssigkeit).
+// Ein Knopf „▶ Weiter“ führt zum ersten offenen Teil. Erledigt-Merker im Tages-Log (Sync: Maximum je Feld).
+// Ohne Claude-Schlüssel, mit Eltern-Sperre oder ganz am Anfang gilt weiter „Heute zuerst“ (todayPlan).
+function pathChapters() {
+  const b = books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
+  if (!b || !b.chapters.length) return { book: null };
+  const t0 = today();
+  const readToday = b.chapters.slice().reverse().find(c => c.readTs && dayOf(c.readTs) === t0);
+  const next = b.chapters.find(c => !c.readTs);
+  const last = b.chapters[b.chapters.length - 1];
+  return { book: b, next, speakCh: readToday || next || last };
+}
+function learningPath() {
+  const learnedWords = Object.keys(state.srs).filter(isWordId).length;
+  if (!talkCfg.key || talkLocked() || (!learnedWords && !state.level)) return null;
+  const l = dayLog();
+  const q = Math.max(5, Math.round(goalMin() / 4));
+  const pc = pathChapters();
+  const b = pc.book;
+  const plan = todayPlan();
+  const cardStep = plan.steps.find(x => /^#(vocab|review|grammar|week)/.test(x.href));
+  const cardMin = Math.round(((l.sec.vocab || 0) + (l.sec.review || 0)) / 60);
+  const steps = [
+    { key: 'read', icon: '📖', title: 'Lesen',
+      why: !b ? 'eine Geschichte auf deinem Niveau beginnen' : pc.next ? `„${pc.next.title}“ lesen oder hören, dann die 3 Fragen` : 'nächstes Kapitel schreiben lassen, lesen, 3 Fragen',
+      href: !b ? '#read' : pc.next ? `#read/${b.id}~${pc.next.n}` : `#read/${b.id}~${b.chapters.length}`,
+      done: !!(l.pRead || l.retells) },
+    { key: 'speak', icon: '🗣', title: 'Nacherzählen',
+      why: 'das Kapitel in deinen Worten erzählen, Claude verbessert, laut vorlesen',
+      href: b ? `#read/${b.id}~${pc.speakCh.n}~retell` : '#speak',
+      done: !!(l.retells || l.talks) },
+    { key: 'cards', icon: '🃏', title: 'Festigen',
+      why: cardStep ? cardStep.title + ' – ' + cardStep.why : 'Karten wiederholen',
+      href: cardStep ? cardStep.href : '#review',
+      done: !cardStep || cardMin >= q },
+    { key: 'flow', icon: '⏱', title: 'Flüssig: 4-3-2',
+      why: 'dieselbe Geschichte in 4, 3 und 2 Minuten erzählen',
+      href: b ? `#read/${b.id}~${pc.speakCh.n}~flow` : '#speak',
+      done: !!l.fluency },
+  ];
+  steps.forEach(x => { x.min = x.key === 'flow' ? 9 : q; });
+  return { steps, next: steps.find(x => !x.done), pause: plan.pause };
+}
+function pathCard(p) {
+  const nx = p.next;
+  return `<div class="card plan" id="path">
+    <div class="row between"><b>🧭 Deine Lernzeit heute</b><a class="muted small" href="#settings">${goalMin()} Min. ✎</a></div>
+    ${p.pause >= 2 ? `<p class="small" style="margin:4px 0 0">Willkommen zurück nach ${p.pause} Tagen Pause – nichts nachholen, einfach hier weitermachen.</p>` : ''}
+    ${p.steps.map((st, i) => `<a class="plan-step${st.done ? ' done' : ''}" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${st.icon} ${esc(st.title)}</b> <span class="muted small">≈ ${st.min} Min.</span><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('')}
+    ${nx ? `<a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${esc(nx.title)}</a>`
+      : '<p style="margin:10px 0 0"><b>✅ Alles geschafft für heute.</b> Wenn du magst: 🚗 Auto-Modus unterwegs oder ein 🎙 Gespräch.</p>'}
+    <p class="muted small" style="margin:8px 0 0">Lesen → selbst sprechen → festigen → flüssig werden. Je etwa ein Viertel der Zeit. Unterwegs: 🚗 Auto-Modus.</p>
+  </div>`;
+}
+
 // ---------- „Heute zuerst“: lerngerechte Empfehlung nach festen Regeln ----------
 const REVIEW_CAP = 50; // Wort-Wiederholungen pro Tag – nach Pausen den Rückstand verteilen statt alles nachzuholen
 function wordBudget() { const l = dayLog(); return Math.max(0, REVIEW_CAP - (l.wok || 0) - (l.wfail || 0)); }
@@ -1361,9 +1419,11 @@ views.home = function (root) {
     shadow: '5–15 Minuten',
     islands: `${state.islands.length} Inseln · ${sentCount} Sätze`,
   };
+  const path = learningPath();
   root.innerHTML = `
     <h1>${LANGS[settings.lang].flag} Heute</h1>
     ${voiceNotice()}
+    ${path ? pathCard(path) : ''}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     <div class="card">
       <div class="row between"><b>${total} / ${goalMin()} Minuten</b><span class="muted small">🔥 ${streakInfo().days} Tage in Folge · 🃏 ${streakInfo().jokersLeft} Joker</span></div>
@@ -1372,6 +1432,7 @@ views.home = function (root) {
       <a href="#week" class="small">📅 Wochenrückblick</a>
     </div>
     ${(() => {
+      if (path) return '';
       const plan = todayPlan();
       if (!plan.steps.length) return '<div class="card"><b>✅ Heute ist alles Wichtige erledigt.</b><p class="muted small">Wenn du magst: ein Gespräch, Hören oder neue Texte.</p></div>';
       return `<div class="card plan">
@@ -2086,7 +2147,7 @@ let readBusy = null;
 views.read = function (root, arg) {
   const [id, n, mode] = (arg || '').split('~');
   const book = id && books().find(b => b.id === id);
-  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell') retellView(root, book, ch); else readChapter(root, book, ch); return; } }
+  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell' || mode === 'flow') { if (mode === 'flow') retellStep = { id: retellKey(book, ch), step: '432', round: 0, words: [] }; retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
   const opts = Object.assign({ theme: 0, len: 1, custom: '' }, load('sl.read', {}));
@@ -2294,8 +2355,9 @@ function readChapter(root, book, ch) {
         const first = !ch.readTs;
         ch.score = right; ch.readTs = ch.readTs || Date.now(); book.ts = Date.now();
         if (first) addXP(5);
+        dayLog().pRead = 1;
         persist();
-        box.innerHTML = `<b>✅ ${right} von ${qs.length} richtig</b><p class="small">${right === qs.length ? 'Alles verstanden – stark!' : 'Schau dir die Stellen nochmal an – einfach nochmal lesen oder hören.'}</p>`;
+        box.innerHTML = `<b>✅ ${right} von ${qs.length} richtig</b><p class="small">${right === qs.length ? 'Alles verstanden – stark!' : 'Schau dir die Stellen nochmal an – einfach nochmal lesen oder hören.'}</p><a class="btn primary" href="#read/${book.id}~${ch.n}~retell">🗣 Jetzt nacherzählen</a>`;
         return;
       }
       const q = qs[k];
@@ -2398,6 +2460,7 @@ function retellView(root, book, ch) {
       const fb = await retellCorrect(book, ch, said);
       r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now();
       retellToIsland(fb.data.sentences);
+      dayLog().retells = (dayLog().retells || 0) + 1;
       addXP(5);
       book.ts = Date.now();
       persist();

@@ -65,7 +65,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 
 - 11.12.2026: Auto-Modus meldet stumme Browser-Stimme und Mikrofonfehler (vorher lief er lautlos weiter), Knöpfe Falsch/Teils/Richtig; neu 🗣️ Gespräche (`#dialog`): 12 feste italienische Alltagsgespräche zum Anhören und Mitsprechen, Audiodateien, kein Mikrofon, keine Kosten.
 
-- 18.12.2026: 🗣 Nacherzählen + ⏱ 4-3-2 im Lesekapitel (Idee: Video „30-Tage-System“ = vier Stränge nach Paul Nation): Kapitel frei nacherzählen, Claude Haiku verbessert (geschätzt < 1 Cent), bessere Fassung laut vorlesen, Sätze in Insel „Nacherzählen“; dann dieselbe Geschichte in 4/3/2 Minuten, kostenlos.
+- 18.12.2026: 🗣 Nacherzählen + ⏱ 4-3-2 im Lesekapitel (Idee: Video „30-Tage-System“ = vier Stränge nach Paul Nation): Kapitel frei nacherzählen, Claude Haiku verbessert (geschätzt < 1 Cent), bessere Fassung laut vorlesen, Sätze in Insel „Nacherzählen“; dann dieselbe Geschichte in 4/3/2 Minuten, kostenlos. Dazu 🧭 Wegweiser „Deine Lernzeit heute“ oben auf der Startseite: Lesen → Nacherzählen → Festigen → 4-3-2, je ¼ des Tagesziels, ein Knopf „▶ Weiter“ (ersetzt „Heute zuerst“, solange ein Claude-Schlüssel da ist).
 
 - 13.12.2026: 🎙 Sprechen (`#speak`): großer Knopf oben auf der Startseite, eine zufällige Alltagslage (Bar, Arzt, Vermieter …), gesprochenes Gespräch mit Claude Haiku 5.5 (günstigstes Modell, geschätzt unter 1 Cent pro Gespräch), danach 2–3 bessere Sätze mit „💡 Warum so?“ automatisch in der Satz-Wiederholung (Insel „Sprechen“, kommen zuerst dran).
 
@@ -75,7 +75,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.
 - Alter Test zum Einstufungstest stürzt seit der Effizienz-Änderung ab (Hilfsfunktion fehlt). App nicht betroffen. Reparieren noch nicht entschieden.
 - #46 Beispielsätze mit echter Claude-API noch ungetestet.
-- 🗣 Nacherzählen/4-3-2 nur simuliert getestet (Test 38); Wortzählung bei 4 Min. Dauer-Erkennung am Handy unbestätigt. Wegweiser „Deine Lernzeit heute“ vorgeschlagen (18.12.), Dauer offen.
+- 🗣 Nacherzählen/4-3-2 nur simuliert getestet (Test 38); Wortzählung bei 4 Min. Dauer-Erkennung am Handy unbestätigt. Wegweiser nur simuliert getestet (Test 39); Ricky wählt 30 Min. (18.12., Einstellung Tagesziel). Offen: 🎙-Knopf kleiner, solange der Wegweiser da ist?
 - 🎙 Sprechen nur simuliert getestet; Italienisch-Qualität von Haiku 5.5 und echte Kosten pro Gespräch unbestätigt.
 - Nie echt getestet (nur simuliert): Claude-API, Mikrofon/Kamera, Gerätestimmen, Gist-Sync.
 - Bilder/Orte/Tagesauftrag (02.11.2026) nur simuliert getestet; Emoji-Darstellung hängt vom Gerät ab.

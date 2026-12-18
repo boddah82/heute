@@ -2267,7 +2267,7 @@ function readChapter(root, book, ch) {
     </div>` : ''; })()}
     <div class="card" id="rd-quiz"><b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button></div>
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
-      <p class="muted small">Erzähl das Kapitel frei in deinen Worten. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
+      <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
       <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a></div>
     ${isLast && talkCfg.key ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ Kapitel ${book.chapters.length + 1} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
   const pop = $('#rd-pop', root);
@@ -2435,20 +2435,50 @@ function retellView(root, book, ch) {
     $('#rt-again', root).onclick = () => { retellStep.step = 'say'; route(); };
     return;
   }
-  // Schritt 1: frei nacherzählen
+  // Schritt 1: frei nacherzählen – Stichwörter als Stütze, „🇩🇪 Wort fehlt“ für Lücken (Erkennung hört nur eine Sprache)
+  const kw = retellKeywords(ch);
   root.innerHTML = `${back}<h1>🗣 Nacherzählen</h1>
     ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung – du kannst tippen. Zum Sprechen Chrome (Android/PC) oder Safari (iPhone) nutzen.</div>' : ''}
-    <div class="card"><p>Erzähl auf ${lang}, was in „${esc(ch.title)}“ passiert ist – in deinen eigenen Worten. Kurz ist okay, Fehler sind egal, Pausen auch.</p>
-      <p class="muted small">Tippe „✓ Fertig“, wenn du fertig bist.</p></div>
-    ${SR ? '<button class="btn primary big" id="rt-mic" style="padding:18px;font-size:20px">🎙 Erzählen</button>' : ''}
+    <div class="card"><p>Erzähl <b>auf ${lang}</b>, was in „${esc(ch.title)}“ passiert ist – in kurzen, einfachen Sätzen. Fehler sind egal, Pausen auch.</p>
+      ${kw.length ? `<div class="small" style="margin-top:6px"><b>Stichwörter</b> <span class="muted">(in der Reihenfolge der Geschichte)</span></div>
+      <div class="chips" id="rt-kw" style="margin:6px 0">${kw.map(w => `<span class="chip" title="${esc(w.de)}"><b>${esc(w.t)}</b> <span class="muted">${esc(w.de)}</span></span>`).join('')}</div>` : ''}
+      <p class="muted small">Fehlt dir ein Wort? Tippe „🇩🇪 Wort fehlt“ und sag es auf Deutsch – danach geht es auf ${lang} weiter. Claude setzt dir das richtige Wort ein. Fertig? „✓ Fertig“.</p></div>
+    ${SR ? `<div class="row"><button class="btn primary big grow" id="rt-mic" style="padding:18px;font-size:20px">🎙 Erzählen</button><button class="btn big" id="rt-de" style="padding:18px">🇩🇪 Wort fehlt</button></div>` : ''}
     <textarea id="rt-text" rows="5" placeholder="Hier erscheint, was du sagst (oder tippen) …" style="margin-top:8px">${esc(r.draft || '')}</textarea>
     <button class="btn primary big" id="rt-check" style="margin-top:8px" ${retellBusy ? 'disabled' : ''}>${retellBusy ? '🤖 Claude verbessert …' : talkCfg.key ? '📝 Verbessern lassen' : '⏱ Weiter zu 4-3-2'}</button>
     <p class="muted small">${talkCfg.key ? 'Claude Haiku 5.5, geschätzt unter 1 Cent. ' : 'Ohne Claude-Schlüssel gibt es keine Korrektur – 4-3-2 geht trotzdem. '}</p>`;
   const ta = $('#rt-text', root);
   ta.oninput = () => { r.draft = ta.value; };
-  if ($('#rt-mic', root)) micToggle($('#rt-mic', root), '🎙 Weiter erzählen', text => {
+  const itBtn = $('#rt-mic', root), deBtn = $('#rt-de', root);
+  if (itBtn) micToggle(itBtn, '🎙 Weiter erzählen', text => {
     ta.value = (r.draft ? r.draft + ' ' : '') + text; r.draft = ta.value; persist();
   }, live => { ta.value = (r.draft ? r.draft + ' ' : '') + (live || ''); });
+  // Deutsch-Lücke: laufende Aufnahme in der Zielsprache beenden (Text bleibt), deutsch hören, danach weiter in der Zielsprache
+  if (deBtn) deBtn.onclick = async () => {
+    if (activeDictation && activeDictation.btn === deBtn) { activeDictation.stop(); return; }
+    let resume = false;
+    if (activeDictation && activeDictation.btn === itBtn) {
+      resume = true;
+      const prev = activeDictation;
+      prev.stop();
+      try { await prev.done; } catch (e) { /* Meldung kommt aus micToggle */ }
+      await wait(80);
+    } else cancelDictation();
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    const d = dictation(live => { ta.value = (r.draft ? r.draft + ' ' : '') + '[DE: ' + (live || '…') + ']'; }, 'de-DE', 20000);
+    d.btn = deBtn;
+    activeDictation = d;
+    deBtn.textContent = '✓ Wort fertig';
+    deBtn.classList.add('rec');
+    let text = '';
+    try { text = await d.done; } catch (e) { toast(e.message); }
+    if (activeDictation === d) activeDictation = null;
+    deBtn.textContent = '🇩🇪 Wort fehlt';
+    deBtn.classList.remove('rec');
+    ta.value = (r.draft ? r.draft + ' ' : '') + (text ? '[DE: ' + text + ']' : '');
+    r.draft = ta.value.trim(); ta.value = r.draft; persist();
+    if (resume && !d.cancelledByUser && location.hash.endsWith('~retell')) itBtn.click();
+  };
   $('#rt-check', root).onclick = async () => {
     cancelDictation();
     const said = ta.value.trim();
@@ -2471,6 +2501,17 @@ function retellView(root, book, ch) {
   };
 }
 
+// 8–10 Schlüsselwörter des Kapitels (keine kleinen Wörter), über die Geschichte verteilt, in Textreihenfolge
+function retellKeywords(ch, max = 10) {
+  const items = chapterWords(ch).filter(x => !isSmallWord(x.t) && x.t.length > 2);
+  const bySent = new Map();
+  items.forEach(x => { const cur = bySent.get(x.s); if (!cur || x.t.length > cur.t.length) bySent.set(x.s, x); });
+  // Viele Sätze: das längste Wort je Satz; kurzes Kapitel: alle Wörter
+  let pick = (bySent.size >= max ? [...bySent.values()] : items).slice().sort((a, b) => a.s - b.s);
+  if (pick.length > max) pick = Array.from({ length: max }, (_, i) => pick[Math.floor(i * pick.length / max)]);
+  return pick.map(x => ({ t: x.t, de: x.de.split(/[,;/]/)[0].trim() }));
+}
+
 async function retellCorrect(book, ch, said) {
   const lang = settings.lang === 'it' ? 'Italian' : 'British English';
   const story = ch.sentences.map(s => s.t).join(' ');
@@ -2478,6 +2519,7 @@ async function retellCorrect(book, ch, said) {
     `${settings.teen ? TEEN_RULES + '\n\n' : ''}You coach a German-speaking ${lang} learner (level ${talkStage().id}). The learner read a chapter of a graded reader and then retold it freely by voice (speech recognition: ignore punctuation, capitals and obvious recognition glitches). The goal is everyday speaking, not grammar knowledge.
 - "better": the learner's retelling rewritten as a native speaker would naturally say it. Keep the learner's content, order and simple style – fix mistakes, German words and unnatural phrasing, but do not add new content and do not make it longer or harder than needed. It will be read aloud by the learner. Write numbers as words.
 - "sentences": the 2–3 places where a better sentence helps most. "said" = the learner's words verbatim, "t" = one short, reusable ${lang} sentence (max. about 12 words), natural and idiomatic, "d" = natural German translation, "why" = simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (e.g. "avevo: -vo heißt ich, früher"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets.
+- Parts written as "[DE: …]" are German words or phrases the learner did not know in ${lang}: put the natural ${lang} words into "better" and prefer these spots for "sentences". If most of the retelling is German, still write "better" as a simple ${lang} version at the learner's level and encourage them in "summary" to try it in ${lang} next time, using the keywords.
 - "summary": 1–2 encouraging German sentences: what went well and one thing to watch. If the learner misunderstood the story, say so kindly.`,
     [{ role: 'user', content: `Chapter (${ch.title}):\n${story}\n\nLearner's retelling:\n${said}` }],
     RETELL_SCHEMA, 4000, { model: SPEAK_MODEL, effort: 'low' });
@@ -2519,12 +2561,13 @@ function retell432(root, book, ch, back) {
   const sec = RETELL_ROUNDS[k];
   root.innerHTML = `${back}<h1>⏱ Runde ${k + 1} von 3</h1>
     <div class="card" style="text-align:center">
-      <div class="muted small">Dieselbe Geschichte, diesmal in</div>
+      <div class="muted small">Dieselbe Geschichte auf ${LANGS[settings.lang].name}, diesmal in</div>
       <div style="font-size:34px;font-weight:700" id="rt-clock">${mins[k]}:00</div>
       <div class="progress" style="margin-top:8px"><div id="rt-bar" style="width:0%"></div></div>
       <div class="muted small" id="rt-count" style="margin-top:6px">${k ? 'Gleicher Inhalt, nur schneller und flüssiger.' : 'Erzähl in Ruhe alles, was dir einfällt.'}</div>
     </div>
     <button class="btn primary big" id="rt-start" style="padding:18px;font-size:20px">▶ Los (${mins[k]} Min.)</button>
+    ${(() => { const kw = retellKeywords(ch); return kw.length ? `<div class="chips" style="margin:8px 0">${kw.map(w => `<span class="chip"><b>${esc(w.t)}</b> <span class="muted">${esc(w.de)}</span></span>`).join('')}</div>` : ''; })()}
     ${r.fb && r.fb.better ? `<details class="card small" style="margin-top:8px"><summary>Spickzettel: bessere Fassung</summary><p>${esc(r.fb.better)}</p></details>` : ''}
     <button class="btn small" id="rt-stop" style="margin-top:8px">Abbrechen</button>`;
   $('#rt-stop', root).onclick = () => { cancelDictation(); retellStep = null; location.hash = `#read/${book.id}~${ch.n}`; };

@@ -494,7 +494,7 @@ async function repeatSentence(text, opts, token) {
 // Diktat ohne automatisches Ende: Pausen zum Nachdenken sind erlaubt. Die Browser-Erkennung
 // beendet sich bei Stille oft selbst – dann wird sie neu gestartet, bis der Nutzer „Fertig“ tippt.
 const DICTATION_MAX_MS = 180000;
-function dictation(onUpdate, lang) {
+function dictation(onUpdate, lang, maxMs) {
   let done = [];          // Text aus bereits beendeten Erkennungs-Sitzungen
   let parts = [];         // endgültige Teile der laufenden Sitzung
   let stopped = false, cancelled = false, rec = null, resolveFn, rejectFn;
@@ -536,7 +536,7 @@ function dictation(onUpdate, lang) {
     rec.start();
   };
   try { start(); } catch (err) { rejectFn(err); }
-  const timer = setTimeout(() => ctl.stop(), DICTATION_MAX_MS);
+  const timer = setTimeout(() => ctl.stop(), maxMs || DICTATION_MAX_MS);
   const ctl = {
     done: promise,
     stop() { if (stopped) return; stopped = true; clearTimeout(timer); try { rec.stop(); } catch (err) { finish(); } },
@@ -2086,7 +2086,7 @@ let readBusy = null;
 views.read = function (root, arg) {
   const [id, n, mode] = (arg || '').split('~');
   const book = id && books().find(b => b.id === id);
-  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else readChapter(root, book, ch); return; } }
+  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell') retellView(root, book, ch); else readChapter(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
   const opts = Object.assign({ theme: 0, len: 1, custom: '' }, load('sl.read', {}));
@@ -2205,6 +2205,9 @@ function readChapter(root, book, ch) {
       <a class="btn primary" href="#read/${book.id}~${ch.n}~sents">Sätze-Runde starten</a>
     </div>` : ''; })()}
     <div class="card" id="rd-quiz"><b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button></div>
+    <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
+      <p class="muted small">Erzähl das Kapitel frei in deinen Worten. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
+      <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a></div>
     ${isLast && talkCfg.key ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ Kapitel ${book.chapters.length + 1} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
   const pop = $('#rd-pop', root);
   const stopRead = () => {
@@ -2316,6 +2319,184 @@ function readChapter(root, book, ch) {
       });
     };
     show();
+  };
+}
+
+// ---------- 🗣 Nacherzählen + 4-3-2 (Lesekapitel) ----------
+// Idee: „vier Stränge“ (Paul Nation) – nach dem Lesen (Input) selbst sprechen mit Korrektur (Output),
+// dann Flüssigkeit: dieselbe Geschichte in 4, 3, 2 Minuten erzählen (4-3-2). Wer dasselbe mehrmals
+// erzählt, wird flüssiger als mit immer neuen Themen; erst korrigieren, dann schneller werden.
+// Korrektur: Claude Haiku 5.5 (günstig, geschätzt unter 1 Cent). 4-3-2: ohne Claude, kostenlos.
+// Ablauf in ch.retell = { said, fb: { summary, better, sentences }, cost, rounds: [{ ts, words: [n,n,n] }] }
+const RETELL_ROUNDS = [240, 180, 120];
+const RETELL_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['summary', 'better', 'sentences'],
+  properties: {
+    summary: { type: 'string' },
+    better: { type: 'string' },
+    sentences: {
+      type: 'array',
+      items: { type: 'object', additionalProperties: false, required: ['said', 't', 'd', 'why'], properties: { said: { type: 'string' }, t: { type: 'string' }, d: { type: 'string' }, why: { type: 'string' } } },
+    },
+  },
+};
+let retellStep = null; // { id: book+kapitel, step: 'say' | 'fb' | '432', round, words }
+let retellBusy = false;
+function retellKey(book, ch) { return book.id + '~' + ch.n; }
+function wordCount(t) { return String(t || '').trim().split(/\s+/).filter(Boolean).length; }
+
+function retellView(root, book, ch) {
+  const key = retellKey(book, ch);
+  if (!retellStep || retellStep.id !== key) retellStep = { id: key, step: ch.retell && ch.retell.fb ? 'fb' : 'say' };
+  const r = ch.retell || (ch.retell = {});
+  const back = `<a href="#read/${book.id}~${ch.n}" class="small">‹ ${esc(ch.title)}</a>`;
+  const lang = LANGS[settings.lang].name;
+  if (retellStep.step === '432') { retell432(root, book, ch, back); return; }
+  if (retellStep.step === 'fb' && r.fb) {
+    const fb = r.fb;
+    root.innerHTML = `${back}<h1>🗣 Bessere Fassung</h1>
+      <div class="card"><p>${esc(fb.summary)}</p>${r.cost ? `<p class="muted small">Kosten ${centText(r.cost)}</p>` : ''}</div>
+      <div class="card"><b>1. Einmal laut vorlesen</b><p class="muted small">So hörst du dich selbst den richtigen Satz sagen.</p>
+        <p class="reader" id="rt-better" style="font-size:18px">${esc(fb.better)}</p>
+        <button class="btn" id="rt-hear">🔊 Erst anhören</button></div>
+      ${(fb.sentences || []).length ? `<ul class="list card">${fb.sentences.map((x, i) => `<li><button class="btn small" data-p="${i}">🔊</button><div class="grow">
+        ${x.said ? `<div class="d" style="text-decoration:line-through">${esc(x.said)}</div>` : ''}
+        <div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div>
+        <div class="why small">💡 <b>Warum so?</b> ${esc(x.why)}</div></div></li>`).join('')}</ul>
+        <p class="muted small">✓ Diese Sätze sind schon in deiner Satz-Wiederholung (Insel „Nacherzählen“).</p>` : ''}
+      <div class="card"><b>2. Flüssig werden: 4-3-2</b><p class="muted small">Erzähl dieselbe Geschichte dreimal: in 4, dann 3, dann 2 Minuten. Nichts Neues lernen – nur flüssiger werden. Kostet nichts.</p>
+        <button class="btn primary big" id="rt-432">⏱ 4-3-2 starten</button></div>
+      <button class="btn small" id="rt-again" style="margin-top:8px">Nochmal neu nacherzählen</button>`;
+    $('#rt-hear', root).onclick = () => speak(fb.better);
+    $$('[data-p]', root).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.p].t); });
+    $('#rt-432', root).onclick = () => { retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); };
+    $('#rt-again', root).onclick = () => { retellStep.step = 'say'; route(); };
+    return;
+  }
+  // Schritt 1: frei nacherzählen
+  root.innerHTML = `${back}<h1>🗣 Nacherzählen</h1>
+    ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung – du kannst tippen. Zum Sprechen Chrome (Android/PC) oder Safari (iPhone) nutzen.</div>' : ''}
+    <div class="card"><p>Erzähl auf ${lang}, was in „${esc(ch.title)}“ passiert ist – in deinen eigenen Worten. Kurz ist okay, Fehler sind egal, Pausen auch.</p>
+      <p class="muted small">Tippe „✓ Fertig“, wenn du fertig bist.</p></div>
+    ${SR ? '<button class="btn primary big" id="rt-mic" style="padding:18px;font-size:20px">🎙 Erzählen</button>' : ''}
+    <textarea id="rt-text" rows="5" placeholder="Hier erscheint, was du sagst (oder tippen) …" style="margin-top:8px">${esc(r.draft || '')}</textarea>
+    <button class="btn primary big" id="rt-check" style="margin-top:8px" ${retellBusy ? 'disabled' : ''}>${retellBusy ? '🤖 Claude verbessert …' : talkCfg.key ? '📝 Verbessern lassen' : '⏱ Weiter zu 4-3-2'}</button>
+    <p class="muted small">${talkCfg.key ? 'Claude Haiku 5.5, geschätzt unter 1 Cent. ' : 'Ohne Claude-Schlüssel gibt es keine Korrektur – 4-3-2 geht trotzdem. '}</p>`;
+  const ta = $('#rt-text', root);
+  ta.oninput = () => { r.draft = ta.value; };
+  if ($('#rt-mic', root)) micToggle($('#rt-mic', root), '🎙 Weiter erzählen', text => {
+    ta.value = (r.draft ? r.draft + ' ' : '') + text; r.draft = ta.value; persist();
+  }, live => { ta.value = (r.draft ? r.draft + ' ' : '') + (live || ''); });
+  $('#rt-check', root).onclick = async () => {
+    cancelDictation();
+    const said = ta.value.trim();
+    if (!talkCfg.key) { retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); return; }
+    if (!said) { toast('Erst erzählen'); return; }
+    if (retellBusy) return;
+    retellBusy = true; route();
+    try {
+      const fb = await retellCorrect(book, ch, said);
+      r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now();
+      retellToIsland(fb.data.sentences);
+      addXP(5);
+      book.ts = Date.now();
+      persist();
+      retellStep.step = 'fb';
+    } catch (e) { toast(e.message); }
+    retellBusy = false;
+    if (location.hash === `#read/${book.id}~${ch.n}~retell`) route();
+  };
+}
+
+async function retellCorrect(book, ch, said) {
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  const story = ch.sentences.map(s => s.t).join(' ');
+  return callClaude(
+    `${settings.teen ? TEEN_RULES + '\n\n' : ''}You coach a German-speaking ${lang} learner (level ${talkStage().id}). The learner read a chapter of a graded reader and then retold it freely by voice (speech recognition: ignore punctuation, capitals and obvious recognition glitches). The goal is everyday speaking, not grammar knowledge.
+- "better": the learner's retelling rewritten as a native speaker would naturally say it. Keep the learner's content, order and simple style – fix mistakes, German words and unnatural phrasing, but do not add new content and do not make it longer or harder than needed. It will be read aloud by the learner. Write numbers as words.
+- "sentences": the 2–3 places where a better sentence helps most. "said" = the learner's words verbatim, "t" = one short, reusable ${lang} sentence (max. about 12 words), natural and idiomatic, "d" = natural German translation, "why" = simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (e.g. "avevo: -vo heißt ich, früher"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets.
+- "summary": 1–2 encouraging German sentences: what went well and one thing to watch. If the learner misunderstood the story, say so kindly.`,
+    [{ role: 'user', content: `Chapter (${ch.title}):\n${story}\n\nLearner's retelling:\n${said}` }],
+    RETELL_SCHEMA, 4000, { model: SPEAK_MODEL, effort: 'low' });
+}
+
+function retellToIsland(sents) {
+  const id = 'retell-' + settings.lang;
+  let isl = state.islands.find(i => i.id === id);
+  if (!isl) { isl = { id, title: 'Nacherzählen', icon: '🗣', sentences: [], ts: Date.now() }; state.islands.push(isl); }
+  (sents || []).filter(s => s.t && s.t.trim()).slice(0, 3).forEach(s => {
+    if (isl.sentences.some(x => x.t === s.t.trim())) return;
+    isl.sentences.push({ id: 's:' + uid(), t: s.t.trim(), d: (s.d || '').trim(), why: (s.why || '').trim(), said: s.said, prio: 1, ts: Date.now() });
+  });
+  isl.ts = Date.now();
+}
+
+function retell432(root, book, ch, back) {
+  const st = retellStep, r = ch.retell;
+  const k = st.round || 0;
+  const mins = RETELL_ROUNDS.map(x => x / 60);
+  if (k >= RETELL_ROUNDS.length) {
+    const words = st.words || [];
+    const wpm = words.map((n, i) => n ? Math.round(n / mins[i]) : 0);
+    if (!st.saved) {
+      st.saved = true;
+      r.rounds = (r.rounds || []).concat([{ ts: Date.now(), words }]);
+      const l = dayLog(); l.fluency = (l.fluency || 0) + 1;
+      addXP(10); book.ts = Date.now(); persist();
+    }
+    root.innerHTML = `${back}<h1>🎉 4-3-2 geschafft</h1>
+      <div class="card">${SR && words.some(Boolean) ? `<p>Wörter pro Minute:</p>
+        <ul class="list">${wpm.map((n, i) => `<li><div class="grow">Runde ${i + 1} (${mins[i]} Min.)</div><b>${n || '–'}</b></li>`).join('')}</ul>
+        <p class="small">${wpm[2] > wpm[0] ? 'Du bist schneller geworden – genau darum geht es.' : 'Tempo kommt mit der Zeit. Morgen nochmal dieselbe Geschichte erzählen hilft am meisten.'}</p>` : '<p>Dreimal dieselbe Geschichte erzählt – genau so wird Sprechen flüssig.</p>'}
+        <p class="muted small">Grobe Zählung über die Spracherkennung, nicht genau.</p></div>
+      <a class="btn primary big" href="#read/${book.id}~${ch.n}" style="display:block">Fertig</a>`;
+    retellStep = null;
+    return;
+  }
+  const sec = RETELL_ROUNDS[k];
+  root.innerHTML = `${back}<h1>⏱ Runde ${k + 1} von 3</h1>
+    <div class="card" style="text-align:center">
+      <div class="muted small">Dieselbe Geschichte, diesmal in</div>
+      <div style="font-size:34px;font-weight:700" id="rt-clock">${mins[k]}:00</div>
+      <div class="progress" style="margin-top:8px"><div id="rt-bar" style="width:0%"></div></div>
+      <div class="muted small" id="rt-count" style="margin-top:6px">${k ? 'Gleicher Inhalt, nur schneller und flüssiger.' : 'Erzähl in Ruhe alles, was dir einfällt.'}</div>
+    </div>
+    <button class="btn primary big" id="rt-start" style="padding:18px;font-size:20px">▶ Los (${mins[k]} Min.)</button>
+    ${r.fb && r.fb.better ? `<details class="card small" style="margin-top:8px"><summary>Spickzettel: bessere Fassung</summary><p>${esc(r.fb.better)}</p></details>` : ''}
+    <button class="btn small" id="rt-stop" style="margin-top:8px">Abbrechen</button>`;
+  $('#rt-stop', root).onclick = () => { cancelDictation(); retellStep = null; location.hash = `#read/${book.id}~${ch.n}`; };
+  $('#rt-start', root).onclick = () => {
+    const btn = $('#rt-start', root);
+    const hash = location.hash;
+    const t0 = Date.now();
+    let said = '', finished = false, d = null;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(tick);
+      if (d) { d.stop(); d = null; activeDictation = null; }
+      if (navigator.vibrate) navigator.vibrate(200);
+      if (location.hash !== hash) return;
+      st.words[k] = wordCount(said);
+      st.round = k + 1;
+      route();
+    };
+    if (SR) {
+      cancelDictation();
+      d = dictation(t => { said = t; const c = $('#rt-count'); if (c) c.textContent = wordCount(t) + ' Wörter'; }, null, (sec + 5) * 1000);
+      activeDictation = d;
+      d.done.then(t => { if (t) said = t; }).catch(() => {});
+    }
+    btn.textContent = '✓ Fertig – nächste Runde';
+    btn.onclick = finish;
+    const tick = setInterval(() => {
+      if (location.hash !== hash) { clearInterval(tick); if (d) { d.cancel(); activeDictation = null; } return; }
+      const left = Math.max(0, sec - (Date.now() - t0) / 1000);
+      const c = $('#rt-clock'), b = $('#rt-bar');
+      if (c) c.textContent = Math.floor(left / 60) + ':' + String(Math.ceil(left % 60) === 60 ? 0 : Math.ceil(left % 60)).padStart(2, '0');
+      if (b) b.style.width = ((1 - left / sec) * 100) + '%';
+      if (left <= 0) finish();
+    }, 250);
   };
 }
 

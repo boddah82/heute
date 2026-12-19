@@ -911,7 +911,7 @@ function recallSession(root, ids, cfg) {
     cancelDictation();
     if (!queue.length) {
       root.innerHTML = `<div class="card flash"><div class="target">🎉</div>
-        <p>${done ? `Fertig – ${done} Abfragen.` : cfg.emptyText}</p>${done && bite ? cheer() : ''}</div>${typeof cfg.doneExtra === 'function' ? cfg.doneExtra() : (cfg.doneExtra || '')}`;
+        <p>${done ? `Fertig – ${done} Abfragen.` : cfg.emptyText}</p>${done && bite ? cheer() : ''}</div>${typeof cfg.doneExtra === 'function' ? cfg.doneExtra() : (cfg.doneExtra || '')}${done ? pathNextLink() : ''}`;
       cfg.onDone && cfg.onDone(root);
       return;
     }
@@ -1100,7 +1100,7 @@ function pathChapters() {
   const readToday = b.chapters.slice().reverse().find(c => c.readTs && dayOf(c.readTs) === t0);
   const next = b.chapters.find(c => !c.readTs);
   const last = b.chapters[b.chapters.length - 1];
-  return { book: b, next, speakCh: readToday || next || last };
+  return { book: b, next, readToday, speakCh: readToday || next || last };
 }
 function learningPath() {
   const learnedWords = Object.keys(state.srs).filter(isWordId).length;
@@ -1114,8 +1114,8 @@ function learningPath() {
   const cardMin = Math.round(((l.sec.vocab || 0) + (l.sec.review || 0)) / 60);
   const steps = [
     { key: 'read', icon: '📖', title: 'Lesen',
-      why: !b ? 'eine Geschichte auf deinem Niveau beginnen' : pc.next ? `„${pc.next.title}“ lesen oder hören, dann die 3 Fragen` : 'nächstes Kapitel schreiben lassen, lesen, 3 Fragen',
-      href: !b ? '#read' : pc.next ? `#read/${b.id}~${pc.next.n}` : `#read/${b.id}~${b.chapters.length}`,
+      why: !b ? 'eine Geschichte auf deinem Niveau beginnen' : pc.next ? `„${pc.next.title}“ lesen oder hören, dann die 3 Fragen` : pc.readToday ? `„${pc.readToday.title}“ – heute schon gelesen` : `neues Kapitel ${b.chapters.length + 1} (Claude schreibt es, grob 10–20 Cent), lesen, 3 Fragen`,
+      href: !b ? '#read' : pc.next ? `#read/${b.id}~${pc.next.n}` : pc.readToday ? `#read/${b.id}~${pc.readToday.n}` : `#read/${b.id}~new`,
       done: !!(l.pRead || l.retells) },
     { key: 'speak', icon: '🗣', title: 'Nacherzählen',
       why: 'das Kapitel in deinen Worten erzählen, Claude verbessert, laut vorlesen',
@@ -1132,6 +1132,13 @@ function learningPath() {
   ];
   steps.forEach(x => { x.min = x.key === 'flow' ? 9 : q; });
   return { steps, next: steps.find(x => !x.done), pause: plan.pause };
+}
+// „▶ Weiter“ am Ende eines Schritts: führt zum nächsten offenen Teil des Wegweisers (oder „Heute geschafft“)
+function pathNextLink() {
+  const p = learningPath();
+  if (!p) return '';
+  if (!p.next) return `<div class="card" id="path-next" style="margin-top:10px"><b>✅ Heute geschafft!</b><p class="small" style="margin:4px 0 0">Alle vier Teile erledigt. Morgen geht es mit dem nächsten Kapitel weiter.</p><a class="btn primary big" href="#home" style="display:block;margin-top:8px;text-align:center">Zur Startseite</a></div>`;
+  return `<a class="btn primary big" id="path-next" href="${p.next.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${p.next.icon} ${esc(p.next.title)}</a>`;
 }
 function pathCard(p) {
   const nx = p.next;
@@ -2147,6 +2154,15 @@ let readBusy = null;
 views.read = function (root, arg) {
   const [id, n, mode] = (arg || '').split('~');
   const book = id && books().find(b => b.id === id);
+  // Wegweiser: nächstes Kapitel schreiben lassen (nur wenn kein ungelesenes da ist)
+  if (book && n === 'new') {
+    history.replaceState(null, '', '#read/' + book.id);
+    const open = book.chapters.find(c => !c.readTs);
+    if (open) location.hash = `#read/${book.id}~${open.n}`;
+    else if (readBusy) readBook(root, book);
+    else nextChapter(root, book);
+    return;
+  }
   if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell' || mode === 'flow') { if (mode === 'flow') retellStep = { id: retellKey(book, ch), step: '432', round: 0, words: [] }; retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
@@ -2265,7 +2281,9 @@ function readChapter(root, book, ch) {
       <p class="muted small">Deutsch sehen → selbst sagen. Pro Runde ${TEXT_NEW_S} neue Sätze plus alles Fällige. Zu lang? Nach dem Aufdecken ✂️ Aufteilen.</p>
       <a class="btn primary" href="#read/${book.id}~${ch.n}~sents">Sätze-Runde starten</a>
     </div>` : ''; })()}
-    <div class="card" id="rd-quiz"><b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button></div>
+    <div class="card" id="rd-quiz">${ch.readTs && ch.score !== undefined
+      ? `<b>✅ Fragen erledigt: ${ch.score} von ${(ch.questions || []).length} richtig</b><p class="muted small">Musst du nicht nochmal machen.</p><button class="btn small" id="rd-qstart">Nochmal</button>`
+      : '<b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button>'}</div>
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
       <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
       <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a></div>
@@ -2357,7 +2375,7 @@ function readChapter(root, book, ch) {
         if (first) addXP(5);
         dayLog().pRead = 1;
         persist();
-        box.innerHTML = `<b>✅ ${right} von ${qs.length} richtig</b><p class="small">${right === qs.length ? 'Alles verstanden – stark!' : 'Schau dir die Stellen nochmal an – einfach nochmal lesen oder hören.'}</p><a class="btn primary" href="#read/${book.id}~${ch.n}~retell">🗣 Jetzt nacherzählen</a>`;
+        box.innerHTML = `<b>✅ ${right} von ${qs.length} richtig</b><p class="small">${right === qs.length ? 'Alles verstanden – stark!' : 'Schau dir die Stellen nochmal an – einfach nochmal lesen oder hören.'}</p>${pathNextLink() || `<a class="btn primary" href="#read/${book.id}~${ch.n}~retell">🗣 Jetzt nacherzählen</a>`}`;
         return;
       }
       const q = qs[k];
@@ -2428,7 +2446,8 @@ function retellView(root, book, ch) {
         <p class="muted small">✓ Diese Sätze sind schon in deiner Satz-Wiederholung (Insel „Nacherzählen“).</p>` : ''}
       <div class="card"><b>2. Flüssig werden: 4-3-2</b><p class="muted small">Erzähl dieselbe Geschichte dreimal: in 4, dann 3, dann 2 Minuten. Nichts Neues lernen – nur flüssiger werden. Kostet nichts.</p>
         <button class="btn primary big" id="rt-432">⏱ 4-3-2 starten</button></div>
-      <button class="btn small" id="rt-again" style="margin-top:8px">Nochmal neu nacherzählen</button>`;
+      <button class="btn small" id="rt-again" style="margin-top:8px">Nochmal neu nacherzählen</button>
+      ${(() => { const p = learningPath(); return p && p.next && p.next.key !== 'flow' ? pathNextLink() : ''; })()}`;
     $('#rt-hear', root).onclick = () => speak(fb.better);
     $$('[data-p]', root).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.p].t); });
     $('#rt-432', root).onclick = () => { retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); };
@@ -2570,7 +2589,7 @@ function retell432(root, book, ch, back) {
         <ul class="list">${wpm.map((n, i) => `<li><div class="grow">Runde ${i + 1} (${mins[i]} Min.)</div><b>${n || '–'}</b></li>`).join('')}</ul>
         <p class="small">${wpm[2] > wpm[0] ? 'Du bist schneller geworden – genau darum geht es.' : 'Tempo kommt mit der Zeit. Morgen nochmal dieselbe Geschichte erzählen hilft am meisten.'}</p>` : '<p>Dreimal dieselbe Geschichte erzählt – genau so wird Sprechen flüssig.</p>'}
         <p class="muted small">Grobe Zählung über die Spracherkennung, nicht genau.</p></div>
-      <a class="btn primary big" href="#read/${book.id}~${ch.n}" style="display:block">Fertig</a>`;
+      ${pathNextLink() || `<a class="btn primary big" href="#read/${book.id}~${ch.n}" style="display:block">Fertig</a>`}`;
     retellStep = null;
     return;
   }

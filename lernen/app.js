@@ -2512,16 +2512,32 @@ function retellKeywords(ch, max = 10) {
   return pick.map(x => ({ t: x.t, de: x.de.split(/[,;/]/)[0].trim() }));
 }
 
+// Grobe Prüfung: sieht ein Text deutsch aus? (Häufige deutsche Wörter, die es im Italienischen/Englischen nicht gibt)
+function looksGerman(t) {
+  const w = String(t || '').toLowerCase().match(/[a-zäöüß]+/g) || [];
+  if (w.length < 4) return false;
+  const de = new Set('der die das und ist nicht mit ein eine einen auch sich auf dem den ich er sie wir aber sucht hat noch'.split(' '));
+  return w.filter(x => de.has(x)).length / w.length > 0.15 || /[äöüß]/.test(t);
+}
+// Haiku schrieb die bessere Fassung einmal auf Deutsch (19.12.2026) – dann einmal neu fragen
 async function retellCorrect(book, ch, said) {
+  const r = await retellCorrectOnce(book, ch, said);
+  if (!looksGerman(r.data.better)) return r;
+  const r2 = await retellCorrectOnce(book, ch, said, true);
+  r2.cost += r.cost;
+  return r2;
+}
+async function retellCorrectOnce(book, ch, said, again) {
   const lang = settings.lang === 'it' ? 'Italian' : 'British English';
   const story = ch.sentences.map(s => s.t).join(' ');
   return callClaude(
     `${settings.teen ? TEEN_RULES + '\n\n' : ''}You coach a German-speaking ${lang} learner (level ${talkStage().id}). The learner read a chapter of a graded reader and then retold it freely by voice (speech recognition: ignore punctuation, capitals and obvious recognition glitches). The goal is everyday speaking, not grammar knowledge.
-- "better": the learner's retelling rewritten as a native speaker would naturally say it. Keep the learner's content, order and simple style – fix mistakes, German words and unnatural phrasing, but do not add new content and do not make it longer or harder than needed. It will be read aloud by the learner. Write numbers as words.
+Language: "better", "t" are ALWAYS in ${lang} – never German, even if the learner spoke German. Only "summary", "d" and "why" are German.
+- "better": the learner's retelling rewritten in ${lang} as a native speaker would naturally say it. Keep the learner's content, order and simple style – fix mistakes, German words and unnatural phrasing, but do not add new content and do not make it longer or harder than needed. It will be read aloud by the learner. Write numbers as words.
 - "sentences": the 2–3 places where a better sentence helps most. "said" = the learner's words verbatim, "t" = one short, reusable ${lang} sentence (max. about 12 words), natural and idiomatic, "d" = natural German translation, "why" = simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (e.g. "avevo: -vo heißt ich, früher"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets.
 - Parts written as "[DE: …]" are German words or phrases the learner did not know in ${lang}: put the natural ${lang} words into "better" and prefer these spots for "sentences". If most of the retelling is German, still write "better" as a simple ${lang} version at the learner's level and encourage them in "summary" to try it in ${lang} next time, using the keywords.
 - "summary": 1–2 encouraging German sentences: what went well and one thing to watch. If the learner misunderstood the story, say so kindly.`,
-    [{ role: 'user', content: `Chapter (${ch.title}):\n${story}\n\nLearner's retelling:\n${said}` }],
+    [{ role: 'user', content: `Chapter (${ch.title}):\n${story}\n\nLearner's retelling:\n${said}${again ? `\n\n(Important: write "better" in ${lang}, not in German.)` : ''}` }],
     RETELL_SCHEMA, 4000, { model: SPEAK_MODEL, effort: 'low' });
 }
 

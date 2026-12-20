@@ -2232,10 +2232,10 @@ function readBook(root, book) {
     ${book.chapters.map(c => `<a class="card step ${c.readTs ? 'done' : ''}" href="#read/${book.id}~${c.n}"><div class="num">${c.readTs ? '✓' : c.n}</div>
       <div class="grow"><b>${esc(c.title)}</b><div class="meta">${c.sentences.length} Sätze${c.score !== undefined ? ` · Fragen ${c.score}/${c.questions.length}` : ''}${(() => { const w = textStats(chapterSrc(book, c)).w; return w.total ? ` · Wörter ${w.sure}/${w.total} sitzen` : ''; })()}${(c.lookups || []).length ? ` · ${c.lookups.length} nachgeschlagen` : ''}</div></div><div>›</div></a>`).join('')}
     ${talkCfg.key ? `<button class="btn primary big" id="rd-next" ${readBusy ? 'disabled' : ''}>${readBusy === book.id ? '🤖 Claude schreibt …' : `✍️ Kapitel ${book.chapters.length + 1} schreiben`}</button>` : ''}
-    <button class="btn danger small" id="rd-del" style="margin-top:12px">Geschichte löschen</button>`;
+    <button class="btn danger small" id="rd-del" style="margin-top:12px">Nur diese Geschichte löschen</button>`;
   if ($('#rd-next', root)) $('#rd-next', root).onclick = () => nextChapter(root, book);
   $('#rd-del', root).onclick = () => {
-    if (!confirm(`„${book.title}“ löschen?`)) return;
+    if (!confirm(`Nur diese eine Geschichte löschen: „${book.title || 'ohne Titel'}“ (${book.chapters.length} Kapitel)?\n\nDeine anderen Geschichten und deine gelernten Karten bleiben.`)) return;
     state.books = books().filter(b => b !== book);
     markDeleted(book.id);
     persist();

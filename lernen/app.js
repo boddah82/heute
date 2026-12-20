@@ -911,7 +911,7 @@ function recallSession(root, ids, cfg) {
     cancelDictation();
     if (!queue.length) {
       root.innerHTML = `<div class="card flash"><div class="target">🎉</div>
-        <p>${done ? `Fertig – ${done} Abfragen.` : cfg.emptyText}</p>${done && bite ? cheer() : ''}</div>${typeof cfg.doneExtra === 'function' ? cfg.doneExtra() : (cfg.doneExtra || '')}`;
+        <p>${done ? `Fertig – ${done} Abfragen.` : cfg.emptyText}</p>${done && bite ? cheer() : ''}</div>${typeof cfg.doneExtra === 'function' ? cfg.doneExtra() : (cfg.doneExtra || '')}${done ? pathNextLink() : ''}`;
       cfg.onDone && cfg.onDone(root);
       return;
     }
@@ -1094,13 +1094,14 @@ views.locked = function (root) {
 // Ein Knopf „▶ Weiter“ führt zum ersten offenen Teil. Erledigt-Merker im Tages-Log (Sync: Maximum je Feld).
 // Ohne Claude-Schlüssel, mit Eltern-Sperre oder ganz am Anfang gilt weiter „Heute zuerst“ (todayPlan).
 function pathChapters() {
-  const b = books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
+  // Zuletzt geöffnete Geschichte (pro Gerät), sonst die zuletzt geänderte
+  const b = books().find(x => x.id === load('sl.readcur', '') && x.chapters.length) || books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
   if (!b || !b.chapters.length) return { book: null };
   const t0 = today();
   const readToday = b.chapters.slice().reverse().find(c => c.readTs && dayOf(c.readTs) === t0);
   const next = b.chapters.find(c => !c.readTs);
   const last = b.chapters[b.chapters.length - 1];
-  return { book: b, next, speakCh: readToday || next || last };
+  return { book: b, next, readToday, speakCh: readToday || next || last };
 }
 function learningPath() {
   const learnedWords = Object.keys(state.srs).filter(isWordId).length;
@@ -1114,8 +1115,8 @@ function learningPath() {
   const cardMin = Math.round(((l.sec.vocab || 0) + (l.sec.review || 0)) / 60);
   const steps = [
     { key: 'read', icon: '📖', title: 'Lesen',
-      why: !b ? 'eine Geschichte auf deinem Niveau beginnen' : pc.next ? `„${pc.next.title}“ lesen oder hören, dann die 3 Fragen` : 'nächstes Kapitel schreiben lassen, lesen, 3 Fragen',
-      href: !b ? '#read' : pc.next ? `#read/${b.id}~${pc.next.n}` : `#read/${b.id}~${b.chapters.length}`,
+      why: !b ? 'eine Geschichte auf deinem Niveau beginnen' : pc.next ? `„${pc.next.title}“ lesen oder hören, dann die 3 Fragen` : pc.readToday ? `„${pc.readToday.title}“ – heute schon gelesen` : `neues Kapitel ${b.chapters.length + 1} (Claude schreibt es, grob 10–20 Cent), lesen, 3 Fragen`,
+      href: !b ? '#read' : pc.next ? `#read/${b.id}~${pc.next.n}` : pc.readToday ? `#read/${b.id}~${pc.readToday.n}` : `#read/${b.id}~new`,
       done: !!(l.pRead || l.retells) },
     { key: 'speak', icon: '🗣', title: 'Nacherzählen',
       why: 'das Kapitel in deinen Worten erzählen, Claude verbessert, laut vorlesen',
@@ -1133,12 +1134,19 @@ function learningPath() {
   steps.forEach(x => { x.min = x.key === 'flow' ? 9 : q; });
   return { steps, next: steps.find(x => !x.done), pause: plan.pause };
 }
+// „▶ Weiter“ am Ende eines Schritts: führt zum nächsten offenen Teil des Wegweisers (oder „Heute geschafft“)
+function pathNextLink() {
+  const p = learningPath();
+  if (!p) return '';
+  if (!p.next) return `<div class="card" id="path-next" style="margin-top:10px"><b>✅ Heute geschafft!</b><p class="small" style="margin:4px 0 0">Alle vier Teile erledigt. Morgen geht es mit dem nächsten Kapitel weiter.</p><a class="btn primary big" href="#home" style="display:block;margin-top:8px;text-align:center">Zur Startseite</a></div>`;
+  return `<a class="btn primary big" id="path-next" href="${p.next.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${p.next.icon} ${esc(p.next.title)}</a>`;
+}
 function pathCard(p) {
   const nx = p.next;
   return `<div class="card plan" id="path">
     <div class="row between"><b>🧭 Deine Lernzeit heute</b><a class="muted small" href="#settings">${goalMin()} Min. ✎</a></div>
     ${p.pause >= 2 ? `<p class="small" style="margin:4px 0 0">Willkommen zurück nach ${p.pause} Tagen Pause – nichts nachholen, einfach hier weitermachen.</p>` : ''}
-    ${p.steps.map((st, i) => `<a class="plan-step${st.done ? ' done' : ''}" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${st.icon} ${esc(st.title)}</b> <span class="muted small">≈ ${st.min} Min.</span><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('')}
+    ${p.steps.map((st, i) => `<a class="plan-step${st.done ? ' done' : ''}" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${st.icon} ${esc(st.title)}</b> <span class="muted small">≈ ${st.min} Min.</span><span class="meta">${esc(st.why)}</span></span><span>›</span></a>${st.key === 'read' ? '<a class="small" id="path-books" href="#read" style="display:block;margin:-4px 0 8px 32px">📚 Andere Geschichte / neue Geschichte</a>' : ''}`).join('')}
     ${nx ? `<a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${esc(nx.title)}</a>`
       : '<p style="margin:10px 0 0"><b>✅ Alles geschafft für heute.</b> Wenn du magst: 🚗 Auto-Modus unterwegs oder ein 🎙 Gespräch.</p>'}
     <p class="muted small" style="margin:8px 0 0">Lesen → selbst sprechen → festigen → flüssig werden. Je etwa ein Viertel der Zeit. Unterwegs: 🚗 Auto-Modus.</p>
@@ -2117,7 +2125,15 @@ const READ_SCHEMA = {
     } } },
   },
 };
-function books() { if (!state.books) state.books = []; return state.books; }
+function books() {
+  if (!state.books) state.books = [];
+  // Kaputte leere Kapitel (ohne Sätze) entfernen, sonst blockieren sie Wegweiser und „Weiter“
+  state.books.forEach(b => {
+    const ok = (b.chapters || []).filter(c => c.sentences && c.sentences.length);
+    if (ok.length !== (b.chapters || []).length) { b.chapters = ok.map((c, i) => Object.assign(c, { n: i + 1 })); b.ts = Date.now(); persist(); }
+  });
+  return state.books;
+}
 function readThemes() { return settings.teen ? READ_THEMES_TEEN : READ_THEMES; }
 async function writeChapter(book) {
   const lang = settings.lang === 'it' ? 'Italian' : 'British English';
@@ -2127,7 +2143,10 @@ async function writeChapter(book) {
   const last = book.chapters[book.chapters.length - 1];
   const lookups = last ? (last.lookups || []).slice(0, 15) : [];
   const style = { A0: 'very short sentences (4–8 words), present tense, only very common words', A1: 'short sentences in the present tense, everyday words', A2: 'simple sentences; present, passato prossimo/simple past, near future', B1: 'natural sentences with common tenses and some idioms', B2: 'natural, fluent prose' }[stage.id];
-  const r = await callClaude(
+  // Leeres Kapitel (Rückmeldung 20.12.2026: „neues Kapitel ohne Text“) nicht speichern, einmal neu fragen
+  let r, cost = 0;
+  for (let k = 0; k < 2; k++) {
+  r = await callClaude(
     `You write a graded reader in ${lang} for a German-speaking learner: one ongoing story told in chapters, read for pleasure (extensive reading). Theme: ${book.theme}.
 Level ${stage.id} (vocabulary-based estimate): ${style}. This chapter: about ${book.len} words.
 The learner should understand about 95 % without help: mostly words they already know, at most about one new word every two sentences; new words must be guessable from context and come back 2–3 times in the chapter.
@@ -2136,17 +2155,32 @@ ${lookups.length ? `Words the learner had to look up in the last chapter – reu
 ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a good author of easy readers would – simple, never unnatural. Make it engaging: concrete scenes, some dialogue, and end the chapter with a small hook.
 Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
     [{ role: 'user', content: `Write chapter ${book.chapters.length + 1}.` }], READ_SCHEMA, 16000);
+  cost += r.cost;
+  if (goodChapter(r.data)) break;
+  }
+  if (!goodChapter(r.data)) throw new Error('Claude hat ein leeres Kapitel geliefert – nichts gespeichert. Bitte nochmal versuchen.');
   const d = r.data;
+  d.sentences = d.sentences.filter(x => x && x.t && x.t.trim());
   if (!book.title) book.title = d.book;
   book.chapters.push({ n: book.chapters.length + 1, title: d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now() });
   book.ts = Date.now();
   persist();
-  return r.cost;
+  return cost;
 }
+function goodChapter(d) { return !!d && Array.isArray(d.sentences) && d.sentences.filter(x => x && x.t && x.t.trim()).length >= 2; }
 let readBusy = null;
 views.read = function (root, arg) {
   const [id, n, mode] = (arg || '').split('~');
   const book = id && books().find(b => b.id === id);
+  // Wegweiser: nächstes Kapitel schreiben lassen (nur wenn kein ungelesenes da ist)
+  if (book && n === 'new') {
+    history.replaceState(null, '', '#read/' + book.id);
+    const open = book.chapters.find(c => !c.readTs);
+    if (open) location.hash = `#read/${book.id}~${open.n}`;
+    else if (readBusy) readBook(root, book);
+    else nextChapter(root, book);
+    return;
+  }
   if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell' || mode === 'flow') { if (mode === 'flow') retellStep = { id: retellKey(book, ch), step: '432', round: 0, words: [] }; retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
@@ -2191,16 +2225,17 @@ views.read = function (root, arg) {
   };
 };
 function readBook(root, book) {
-  root.innerHTML = `<a href="#read" class="small">‹ Alle Geschichten</a>
+  save('sl.readcur', book.id);
+  root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a><a href="#read" id="rd-newstory">➕ Neue Geschichte</a></div>
     <h1>📖 ${esc(book.title)}</h1>
     <p class="muted small">${esc(book.themeLabel)}</p>
     ${book.chapters.map(c => `<a class="card step ${c.readTs ? 'done' : ''}" href="#read/${book.id}~${c.n}"><div class="num">${c.readTs ? '✓' : c.n}</div>
       <div class="grow"><b>${esc(c.title)}</b><div class="meta">${c.sentences.length} Sätze${c.score !== undefined ? ` · Fragen ${c.score}/${c.questions.length}` : ''}${(() => { const w = textStats(chapterSrc(book, c)).w; return w.total ? ` · Wörter ${w.sure}/${w.total} sitzen` : ''; })()}${(c.lookups || []).length ? ` · ${c.lookups.length} nachgeschlagen` : ''}</div></div><div>›</div></a>`).join('')}
     ${talkCfg.key ? `<button class="btn primary big" id="rd-next" ${readBusy ? 'disabled' : ''}>${readBusy === book.id ? '🤖 Claude schreibt …' : `✍️ Kapitel ${book.chapters.length + 1} schreiben`}</button>` : ''}
-    <button class="btn danger small" id="rd-del" style="margin-top:12px">Geschichte löschen</button>`;
+    <button class="btn danger small" id="rd-del" style="margin-top:12px">Nur diese Geschichte löschen</button>`;
   if ($('#rd-next', root)) $('#rd-next', root).onclick = () => nextChapter(root, book);
   $('#rd-del', root).onclick = () => {
-    if (!confirm(`„${book.title}“ löschen?`)) return;
+    if (!confirm(`Nur diese eine Geschichte löschen: „${book.title || 'ohne Titel'}“ (${book.chapters.length} Kapitel)?\n\nDeine anderen Geschichten und deine gelernten Karten bleiben.`)) return;
     state.books = books().filter(b => b !== book);
     markDeleted(book.id);
     persist();
@@ -2238,7 +2273,8 @@ let readToken = null;
 function readChapter(root, book, ch) {
   const isLast = ch.n === book.chapters.length;
   const clean = t => t.replace(/[.,!?;:«»"“”„()…—–]+/g, '').trim();
-  root.innerHTML = `<a href="#read/${book.id}" class="small">‹ ${esc(book.title)}</a>
+  save('sl.readcur', book.id);
+  root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#read" id="rd-all">📚 Alle Geschichten</a></div>
     <h1 style="margin-bottom:4px">${esc(ch.title)}</h1>
     <p class="muted small">Kapitel ${ch.n} · Wort antippen für die Bedeutung</p>
     <div class="row" style="margin-bottom:8px">
@@ -2265,7 +2301,9 @@ function readChapter(root, book, ch) {
       <p class="muted small">Deutsch sehen → selbst sagen. Pro Runde ${TEXT_NEW_S} neue Sätze plus alles Fällige. Zu lang? Nach dem Aufdecken ✂️ Aufteilen.</p>
       <a class="btn primary" href="#read/${book.id}~${ch.n}~sents">Sätze-Runde starten</a>
     </div>` : ''; })()}
-    <div class="card" id="rd-quiz"><b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button></div>
+    <div class="card" id="rd-quiz">${ch.readTs && ch.score !== undefined
+      ? `<b>✅ Fragen erledigt: ${ch.score} von ${(ch.questions || []).length} richtig</b><p class="muted small">Musst du nicht nochmal machen.</p><button class="btn small" id="rd-qstart">Nochmal</button>`
+      : '<b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button>'}</div>
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
       <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
       <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a></div>
@@ -2357,7 +2395,7 @@ function readChapter(root, book, ch) {
         if (first) addXP(5);
         dayLog().pRead = 1;
         persist();
-        box.innerHTML = `<b>✅ ${right} von ${qs.length} richtig</b><p class="small">${right === qs.length ? 'Alles verstanden – stark!' : 'Schau dir die Stellen nochmal an – einfach nochmal lesen oder hören.'}</p><a class="btn primary" href="#read/${book.id}~${ch.n}~retell">🗣 Jetzt nacherzählen</a>`;
+        box.innerHTML = `<b>✅ ${right} von ${qs.length} richtig</b><p class="small">${right === qs.length ? 'Alles verstanden – stark!' : 'Schau dir die Stellen nochmal an – einfach nochmal lesen oder hören.'}</p>${pathNextLink() || `<a class="btn primary" href="#read/${book.id}~${ch.n}~retell">🗣 Jetzt nacherzählen</a>`}`;
         return;
       }
       const q = qs[k];
@@ -2428,7 +2466,8 @@ function retellView(root, book, ch) {
         <p class="muted small">✓ Diese Sätze sind schon in deiner Satz-Wiederholung (Insel „Nacherzählen“).</p>` : ''}
       <div class="card"><b>2. Flüssig werden: 4-3-2</b><p class="muted small">Erzähl dieselbe Geschichte dreimal: in 4, dann 3, dann 2 Minuten. Nichts Neues lernen – nur flüssiger werden. Kostet nichts.</p>
         <button class="btn primary big" id="rt-432">⏱ 4-3-2 starten</button></div>
-      <button class="btn small" id="rt-again" style="margin-top:8px">Nochmal neu nacherzählen</button>`;
+      <button class="btn small" id="rt-again" style="margin-top:8px">Nochmal neu nacherzählen</button>
+      ${(() => { const p = learningPath(); return p && p.next && p.next.key !== 'flow' ? pathNextLink() : ''; })()}`;
     $('#rt-hear', root).onclick = () => speak(fb.better);
     $$('[data-p]', root).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.p].t); });
     $('#rt-432', root).onclick = () => { retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); };
@@ -2570,7 +2609,7 @@ function retell432(root, book, ch, back) {
         <ul class="list">${wpm.map((n, i) => `<li><div class="grow">Runde ${i + 1} (${mins[i]} Min.)</div><b>${n || '–'}</b></li>`).join('')}</ul>
         <p class="small">${wpm[2] > wpm[0] ? 'Du bist schneller geworden – genau darum geht es.' : 'Tempo kommt mit der Zeit. Morgen nochmal dieselbe Geschichte erzählen hilft am meisten.'}</p>` : '<p>Dreimal dieselbe Geschichte erzählt – genau so wird Sprechen flüssig.</p>'}
         <p class="muted small">Grobe Zählung über die Spracherkennung, nicht genau.</p></div>
-      <a class="btn primary big" href="#read/${book.id}~${ch.n}" style="display:block">Fertig</a>`;
+      ${pathNextLink() || `<a class="btn primary big" href="#read/${book.id}~${ch.n}" style="display:block">Fertig</a>`}`;
     retellStep = null;
     return;
   }

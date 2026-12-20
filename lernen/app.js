@@ -2125,7 +2125,15 @@ const READ_SCHEMA = {
     } } },
   },
 };
-function books() { if (!state.books) state.books = []; return state.books; }
+function books() {
+  if (!state.books) state.books = [];
+  // Kaputte leere Kapitel (ohne Sätze) entfernen, sonst blockieren sie Wegweiser und „Weiter“
+  state.books.forEach(b => {
+    const ok = (b.chapters || []).filter(c => c.sentences && c.sentences.length);
+    if (ok.length !== (b.chapters || []).length) { b.chapters = ok.map((c, i) => Object.assign(c, { n: i + 1 })); b.ts = Date.now(); persist(); }
+  });
+  return state.books;
+}
 function readThemes() { return settings.teen ? READ_THEMES_TEEN : READ_THEMES; }
 async function writeChapter(book) {
   const lang = settings.lang === 'it' ? 'Italian' : 'British English';
@@ -2135,7 +2143,10 @@ async function writeChapter(book) {
   const last = book.chapters[book.chapters.length - 1];
   const lookups = last ? (last.lookups || []).slice(0, 15) : [];
   const style = { A0: 'very short sentences (4–8 words), present tense, only very common words', A1: 'short sentences in the present tense, everyday words', A2: 'simple sentences; present, passato prossimo/simple past, near future', B1: 'natural sentences with common tenses and some idioms', B2: 'natural, fluent prose' }[stage.id];
-  const r = await callClaude(
+  // Leeres Kapitel (Rückmeldung 20.12.2026: „neues Kapitel ohne Text“) nicht speichern, einmal neu fragen
+  let r, cost = 0;
+  for (let k = 0; k < 2; k++) {
+  r = await callClaude(
     `You write a graded reader in ${lang} for a German-speaking learner: one ongoing story told in chapters, read for pleasure (extensive reading). Theme: ${book.theme}.
 Level ${stage.id} (vocabulary-based estimate): ${style}. This chapter: about ${book.len} words.
 The learner should understand about 95 % without help: mostly words they already know, at most about one new word every two sentences; new words must be guessable from context and come back 2–3 times in the chapter.
@@ -2144,13 +2155,19 @@ ${lookups.length ? `Words the learner had to look up in the last chapter – reu
 ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a good author of easy readers would – simple, never unnatural. Make it engaging: concrete scenes, some dialogue, and end the chapter with a small hook.
 Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
     [{ role: 'user', content: `Write chapter ${book.chapters.length + 1}.` }], READ_SCHEMA, 16000);
+  cost += r.cost;
+  if (goodChapter(r.data)) break;
+  }
+  if (!goodChapter(r.data)) throw new Error('Claude hat ein leeres Kapitel geliefert – nichts gespeichert. Bitte nochmal versuchen.');
   const d = r.data;
+  d.sentences = d.sentences.filter(x => x && x.t && x.t.trim());
   if (!book.title) book.title = d.book;
   book.chapters.push({ n: book.chapters.length + 1, title: d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now() });
   book.ts = Date.now();
   persist();
-  return r.cost;
+  return cost;
 }
+function goodChapter(d) { return !!d && Array.isArray(d.sentences) && d.sentences.filter(x => x && x.t && x.t.trim()).length >= 2; }
 let readBusy = null;
 views.read = function (root, arg) {
   const [id, n, mode] = (arg || '').split('~');
@@ -2209,7 +2226,7 @@ views.read = function (root, arg) {
 };
 function readBook(root, book) {
   save('sl.readcur', book.id);
-  root.innerHTML = `<a href="#read" class="small">‹ Alle Geschichten</a>
+  root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a><a href="#read" id="rd-newstory">➕ Neue Geschichte</a></div>
     <h1>📖 ${esc(book.title)}</h1>
     <p class="muted small">${esc(book.themeLabel)}</p>
     ${book.chapters.map(c => `<a class="card step ${c.readTs ? 'done' : ''}" href="#read/${book.id}~${c.n}"><div class="num">${c.readTs ? '✓' : c.n}</div>

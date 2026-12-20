@@ -15,7 +15,7 @@ const URL = 'http://localhost:8765/';
     const data = retell
       ? { summary: 'Gut.', better: 'Marco gioca a calcio.', sentences: [{ said: 'marco gioca', t: 'Marco gioca a calcio.', d: 'Marco spielt Fußball.', why: 'gioca = er spielt.' }] }
       : { book: 'Libro', title: 'Capitolo nuovo', summary: 'x',
-          sentences: [{ t: 'Marco gioca a calcio.', de: 'Marco spielt Fußball.', para: true, words: [{ t: 'Marco', de: 'Marco' }, { t: 'gioca', de: 'spielt' }, { t: 'a', de: 'zu' }, { t: 'calcio.', de: 'Fußball' }] }],
+          sentences: [{ t: 'Marco gioca a calcio.', de: 'Marco spielt Fußball.', para: true, words: [{ t: 'Marco', de: 'Marco' }, { t: 'gioca', de: 'spielt' }, { t: 'a', de: 'zu' }, { t: 'calcio.', de: 'Fußball' }] }], { t: 'Piove.', de: 'Es regnet.', para: false, words: [] }],
           questions: [{ q: 'Was spielt Marco?', options: ['Fußball', 'Tennis', 'Gitarre'], answer: 0, explain: 'calcio.' }] };
     route.fulfill({ status: 200, headers: H, body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: req.model, content: [{ type: 'text', text: JSON.stringify(data) }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 500 } }) });
   });

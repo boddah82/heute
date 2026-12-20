@@ -1094,7 +1094,8 @@ views.locked = function (root) {
 // Ein Knopf „▶ Weiter“ führt zum ersten offenen Teil. Erledigt-Merker im Tages-Log (Sync: Maximum je Feld).
 // Ohne Claude-Schlüssel, mit Eltern-Sperre oder ganz am Anfang gilt weiter „Heute zuerst“ (todayPlan).
 function pathChapters() {
-  const b = books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
+  // Zuletzt geöffnete Geschichte (pro Gerät), sonst die zuletzt geänderte
+  const b = books().find(x => x.id === load('sl.readcur', '') && x.chapters.length) || books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
   if (!b || !b.chapters.length) return { book: null };
   const t0 = today();
   const readToday = b.chapters.slice().reverse().find(c => c.readTs && dayOf(c.readTs) === t0);
@@ -1145,7 +1146,7 @@ function pathCard(p) {
   return `<div class="card plan" id="path">
     <div class="row between"><b>🧭 Deine Lernzeit heute</b><a class="muted small" href="#settings">${goalMin()} Min. ✎</a></div>
     ${p.pause >= 2 ? `<p class="small" style="margin:4px 0 0">Willkommen zurück nach ${p.pause} Tagen Pause – nichts nachholen, einfach hier weitermachen.</p>` : ''}
-    ${p.steps.map((st, i) => `<a class="plan-step${st.done ? ' done' : ''}" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${st.icon} ${esc(st.title)}</b> <span class="muted small">≈ ${st.min} Min.</span><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('')}
+    ${p.steps.map((st, i) => `<a class="plan-step${st.done ? ' done' : ''}" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${st.icon} ${esc(st.title)}</b> <span class="muted small">≈ ${st.min} Min.</span><span class="meta">${esc(st.why)}</span></span><span>›</span></a>${st.key === 'read' ? '<a class="small" id="path-books" href="#read" style="display:block;margin:-4px 0 8px 32px">📚 Andere Geschichte / neue Geschichte</a>' : ''}`).join('')}
     ${nx ? `<a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${esc(nx.title)}</a>`
       : '<p style="margin:10px 0 0"><b>✅ Alles geschafft für heute.</b> Wenn du magst: 🚗 Auto-Modus unterwegs oder ein 🎙 Gespräch.</p>'}
     <p class="muted small" style="margin:8px 0 0">Lesen → selbst sprechen → festigen → flüssig werden. Je etwa ein Viertel der Zeit. Unterwegs: 🚗 Auto-Modus.</p>
@@ -2207,6 +2208,7 @@ views.read = function (root, arg) {
   };
 };
 function readBook(root, book) {
+  save('sl.readcur', book.id);
   root.innerHTML = `<a href="#read" class="small">‹ Alle Geschichten</a>
     <h1>📖 ${esc(book.title)}</h1>
     <p class="muted small">${esc(book.themeLabel)}</p>
@@ -2254,7 +2256,8 @@ let readToken = null;
 function readChapter(root, book, ch) {
   const isLast = ch.n === book.chapters.length;
   const clean = t => t.replace(/[.,!?;:«»"“”„()…—–]+/g, '').trim();
-  root.innerHTML = `<a href="#read/${book.id}" class="small">‹ ${esc(book.title)}</a>
+  save('sl.readcur', book.id);
+  root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#read" id="rd-all">📚 Alle Geschichten</a></div>
     <h1 style="margin-bottom:4px">${esc(ch.title)}</h1>
     <p class="muted small">Kapitel ${ch.n} · Wort antippen für die Bedeutung</p>
     <div class="row" style="margin-bottom:8px">

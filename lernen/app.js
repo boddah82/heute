@@ -2306,7 +2306,7 @@ function readChapter(root, book, ch) {
       : '<b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button>'}</div>
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
       <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
-      <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a></div>
+      <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">${ch.retell && ch.retell.fb ? '🔁 Nochmal nacherzählen / 4-3-2' : '🗣 Nacherzählen'}</a></div>
     ${isLast && talkCfg.key ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ Kapitel ${book.chapters.length + 1} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
   const pop = $('#rd-pop', root);
   const stopRead = () => {
@@ -2454,7 +2454,7 @@ function retellView(root, book, ch) {
   if (retellStep.step === '432') { retell432(root, book, ch, back); return; }
   if (retellStep.step === 'fb' && r.fb) {
     const fb = r.fb;
-    root.innerHTML = `${back}<h1>🗣 Bessere Fassung</h1>
+    root.innerHTML = `${back}<h1>🗣 Bessere Fassung${(r.tries || 1) > 1 ? ` <span class="muted small">· Versuch ${r.tries}</span>` : ''}</h1>
       <div class="card"><p>${esc(fb.summary)}</p>${r.cost ? `<p class="muted small">Kosten ${centText(r.cost)}</p>` : ''}</div>
       <div class="card"><b>1. Einmal laut vorlesen</b><p class="muted small">So hörst du dich selbst den richtigen Satz sagen.</p>
         <p class="reader" id="rt-better" style="font-size:18px">${esc(fb.better)}</p>
@@ -2464,9 +2464,10 @@ function retellView(root, book, ch) {
         <div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div>
         <div class="why small">💡 <b>Warum so?</b> ${esc(x.why)}</div></div></li>`).join('')}</ul>
         <p class="muted small">✓ Diese Sätze sind schon in deiner Satz-Wiederholung (Insel „Nacherzählen“).</p>` : ''}
-      <div class="card"><b>2. Flüssig werden: 4-3-2</b><p class="muted small">Erzähl dieselbe Geschichte dreimal: in 4, dann 3, dann 2 Minuten. Nichts Neues lernen – nur flüssiger werden. Kostet nichts.</p>
+      <div class="card"><b>2. Nochmal erzählen</b><p class="muted small">Jetzt, wo du die bessere Fassung laut gelesen hast: dieselbe Geschichte noch einmal erzählen – ohne hinzuschauen. Der zweite Versuch ist meist deutlich besser. So oft du willst, jeder Versuch geschätzt unter 1 Cent.</p>
+        <button class="btn big" id="rt-again">🔁 Nochmal nacherzählen</button></div>
+      <div class="card"><b>3. Flüssig werden: 4-3-2</b><p class="muted small">Erzähl dieselbe Geschichte dreimal: in 4, dann 3, dann 2 Minuten. Nichts Neues lernen – nur flüssiger werden. Kostet nichts.</p>
         <button class="btn primary big" id="rt-432">⏱ 4-3-2 starten</button></div>
-      <button class="btn small" id="rt-again" style="margin-top:8px">Nochmal neu nacherzählen</button>
       ${(() => { const p = learningPath(); return p && p.next && p.next.key !== 'flow' ? pathNextLink() : ''; })()}`;
     $('#rt-hear', root).onclick = () => speak(fb.better);
     $$('[data-p]', root).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.p].t); });
@@ -2527,7 +2528,7 @@ function retellView(root, book, ch) {
     retellBusy = true; route();
     try {
       const fb = await retellCorrect(book, ch, said);
-      r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now();
+      r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now(); r.tries = (r.tries || 0) + 1;
       retellToIsland(fb.data.sentences);
       dayLog().retells = (dayLog().retells || 0) + 1;
       addXP(5);

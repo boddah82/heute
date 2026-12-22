@@ -28,6 +28,7 @@ import { PDDMAssessment } from "@/lib/types";
 import { getRegion } from "@/lib/regions";
 import ErstbogenForm from "./ErstbogenForm";
 import DraftBanner from "./DraftBanner";
+import PaperTrackerImport from "./PaperTrackerImport";
 import { draftKeyFor } from "@/lib/erstbogenDraft";
 import HypothesisCard from "./HypothesisCard";
 
@@ -61,6 +62,7 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
   });
   const [pddmMode, setPddmMode] = useState<null | "live" | "paper" | "erstbogen">(null);
   const [editing, setEditing] = useState<PDDMAssessment | null>(null);
+  const [viewing, setViewing] = useState<PDDMAssessment | null>(null);
   // Alle gespeicherten Erstbögen dieses Mandanten – egal unter welchem Bereich
   // gespeichert, damit "Bearbeiten" immer auffindbar ist.
   const savedIntakes = [...(record?.pddm ?? [])]
@@ -123,6 +125,11 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
         </div>
       )}
 
+      {tab === "verlauf" && (
+        <div className="mb-3">
+          <PaperTrackerImport regionId={regionId} regionLabel={getRegion(regionId).label} onAdd={addEntry} />
+        </div>
+      )}
       {tab === "verlauf" &&
         (entries.length === 0 ? (
           <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6">Noch keine Check-ins für diesen Bereich.</p>
@@ -137,7 +144,24 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
         ))}
 
       {tab === "pddm" &&
-        (editing ? (
+        (viewing ? (
+          <ErstbogenForm
+            key={`view-${viewing.id}`}
+            editOf={viewing}
+            readOnly
+            draftKey={`${draftKeyFor(patientId)}.view.${viewing.id}`}
+            transcribe
+            regionId={viewing.regionId}
+            onRegionChange={() => {}}
+            onCancel={() => setViewing(null)}
+            onEditRequest={() => {
+              setRegionId(viewing.regionId);
+              setEditing(viewing);
+              setViewing(null);
+            }}
+            onSubmit={() => {}}
+          />
+        ) : editing ? (
           <ErstbogenForm
             key={`edit-${editing.id}`}
             editOf={editing}
@@ -197,16 +221,28 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
                   Gespeicherter Erstbogen {savedIntakes.length > 1 ? `(${savedIntakes.length})` : ""}
                 </p>
                 {savedIntakes.map((a) => (
-                  <button
-                    key={a.id}
-                    onClick={() => {
-                      setRegionId(a.regionId);
-                      setEditing(a);
-                    }}
-                    className="w-full rounded-lg bg-emerald-700 text-white font-semibold py-2.5 px-3 text-sm hover:bg-emerald-800 transition text-left"
-                  >
-                    ✎ Erstbogen vom {new Date(a.date).toLocaleDateString("de-DE")} bearbeiten · Bereich {getRegion(a.regionId).label}
-                  </button>
+                  <div key={a.id} className="space-y-1">
+                    <p className="text-xs text-emerald-900 dark:text-emerald-200">
+                      Erstbogen vom {new Date(a.date).toLocaleDateString("de-DE")} · Bereich {getRegion(a.regionId).label}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => setViewing(a)}
+                        className="rounded-lg border border-emerald-700 dark:border-emerald-500 bg-white dark:bg-slate-800 text-emerald-800 dark:text-emerald-200 font-semibold py-2.5 px-3 text-sm"
+                      >
+                        👁 Ansehen
+                      </button>
+                      <button
+                        onClick={() => {
+                          setRegionId(a.regionId);
+                          setEditing(a);
+                        }}
+                        className="rounded-lg bg-emerald-700 text-white font-semibold py-2.5 px-3 text-sm hover:bg-emerald-800 transition"
+                      >
+                        ✎ Bearbeiten
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
             )}

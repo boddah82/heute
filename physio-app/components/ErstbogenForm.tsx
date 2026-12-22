@@ -283,7 +283,12 @@ export default function ErstbogenForm({
   onCancel,
   draftKey,
   editOf,
+  readOnly = false,
+  onEditRequest,
 }: {
+  // Nur ansehen: alle Felder gesperrt, kein Entwurf, kein Speichern.
+  readOnly?: boolean;
+  onEditRequest?: () => void;
   // Gespeicherten Bogen bearbeiten: Formular startet mit dessen Werten.
   editOf?: PDDMAssessment;
   // Speicherort für den automatischen Entwurf (siehe lib/erstbogenDraft.ts).
@@ -295,7 +300,11 @@ export default function ErstbogenForm({
   onCancel: () => void;
 }) {
   // Entwurf einmalig beim Öffnen laden (Formular wird nur im Browser gezeigt).
-  const [d0] = useState<DraftData | undefined>(() => (typeof window !== "undefined" ? loadDraft<DraftData>(draftKey)?.data : undefined) ?? (editOf ? fromAssessment(editOf) : undefined));
+  const [d0] = useState<DraftData | undefined>(() =>
+    readOnly && editOf
+      ? fromAssessment(editOf)
+      : ((typeof window !== "undefined" ? loadDraft<DraftData>(draftKey)?.data : undefined) ?? (editOf ? fromAssessment(editOf) : undefined))
+  );
   const [date, setDate] = useState(d0?.date ?? today());
   const [regionOther, setRegionOther] = useState(d0?.regionOther ?? "");
   const [selected, setSelected] = useState<string[]>(d0?.selected ?? []);
@@ -330,12 +339,12 @@ export default function ErstbogenForm({
       firstRun.current = false;
       return;
     }
-    if (submitted.current) return;
+    if (submitted.current || readOnly) return;
     saveDraft<DraftData>(draftKey, {
       regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested,
       redFlags, own, told, expect, meds, pain, answers, notes,
     });
-  }, [draftKey, regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested, redFlags, own, told, expect, meds, pain, answers, notes]);
+  }, [readOnly, draftKey, regionId, date, regionOther, selected, duration, course, lead, leadValue, leadMin, goals, rested, redFlags, own, told, expect, meds, pain, answers, notes]);
 
   // Mehrfachauswahl wie auf dem Zettel. Gespeichert wird die Auswertung unter
   // dem Bereich, der oben in der App gewählt ist; ist genau ein Bereich
@@ -443,13 +452,20 @@ export default function ErstbogenForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <fieldset disabled={readOnly} className="space-y-4 min-w-0 border-0 p-0 m-0">
       <div className={box}>
         <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">{T.title}</p>
-        {editOf && <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Bearbeiten des gespeicherten Bogens</p>}
+        {readOnly ? (
+          <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Nur ansehen – nichts wird verändert</p>
+        ) : (
+          editOf && <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Bearbeiten des gespeicherten Bogens</p>
+        )}
         <p className={sub}>{transcribe ? "Papierbogen Punkt für Punkt übertragen. Leer lassen, was nicht ausgefüllt ist." : T.subtitle}</p>
-        <p className="text-xs text-emerald-700 dark:text-emerald-300">
-          Wird automatisch zwischengespeichert – Sie können jederzeit aufhören und später weitermachen.
-        </p>
+        {!readOnly && (
+          <p className="text-xs text-emerald-700 dark:text-emerald-300">
+            Wird automatisch zwischengespeichert – Sie können jederzeit aufhören und später weitermachen.
+          </p>
+        )}
         <p className={sub}>Spanne (z. B. 7–10) oder zwischen zwei Antworten angekreuzt: erst eine wählen, dann „+ Spanne“ bzw. „+ dazwischen“ und die zweite antippen.</p>
         {transcribe && (
           <div className="flex items-center gap-2">
@@ -644,6 +660,19 @@ export default function ErstbogenForm({
           {REGIONS.find((r) => r.id === regionId)?.label ?? regionId}“ gespeichert. Alle angekreuzten Bereiche bleiben vermerkt.
         </p>
       )}
+      </fieldset>
+      {readOnly ? (
+        <div className="flex gap-2">
+          {onEditRequest && (
+            <button type="button" onClick={onEditRequest} className="flex-1 rounded-lg bg-emerald-700 text-white font-semibold py-2.5 text-sm hover:bg-emerald-800 transition">
+              ✎ Bearbeiten
+            </button>
+          )}
+          <button type="button" onClick={onCancel} className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 py-2.5 text-sm text-slate-700 dark:text-slate-200">
+            Schließen
+          </button>
+        </div>
+      ) : (
       <div className="flex gap-2">
         <button type="submit" className="flex-1 rounded-lg bg-brand-700 text-white font-semibold py-2.5 text-sm hover:bg-brand-800 transition">
           {editOf ? "Änderungen speichern & neu auswerten" : transcribe ? "Übertragen & auswerten" : "Fertig – speichern"}
@@ -652,6 +681,7 @@ export default function ErstbogenForm({
           Abbrechen
         </button>
       </div>
+      )}
       <p className="text-[11px] text-slate-400 dark:text-slate-500">{T.footer}</p>
     </form>
   );

@@ -2119,9 +2119,9 @@ function markWord(txt, w) {
 }
 
 const READ_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['book', 'title', 'sentences', 'summary', 'questions'],
+  type: 'object', additionalProperties: false, required: ['book', 'title', 'sentences', 'summary', 'questions', 'bible'],
   properties: {
-    book: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' },
+    book: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, bible: { type: 'string' },
     sentences: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'de', 'para', 'words'], properties: {
       t: { type: 'string' }, de: { type: 'string' }, para: { type: 'boolean' },
       words: WORD_ITEMS,
@@ -2148,6 +2148,8 @@ async function writeChapter(book) {
   const prev = book.chapters.map((c, i) => `Chapter ${i + 1} "${c.title}": ${c.summary}`).join('\n');
   const last = book.chapters[book.chapters.length - 1];
   const lookups = last ? (last.lookups || []).slice(0, 15) : [];
+  // Zusammenhang (Rückmeldung 22.12.2026: „Kapitel 2 hat mit Kapitel 1 nicht viel zu tun“): ganzes letztes Kapitel + Story-Notizen (Personen, offene Fragen, Plan)
+  const lastText = last ? last.sentences.map(x => (x.para ? '\n' : '') + x.t).join(' ').trim() : '';
   const style = { A0: 'very short sentences (4–8 words), present tense, only very common words', A1: 'short sentences in the present tense, everyday words', A2: 'simple sentences; present, passato prossimo/simple past, near future', B1: 'natural sentences with common tenses and some idioms', B2: 'natural, fluent prose' }[stage.id];
   // Leeres Kapitel (Rückmeldung 20.12.2026: „neues Kapitel ohne Text“) nicht speichern, einmal neu fragen
   let r, cost = 0;
@@ -2157,9 +2159,9 @@ async function writeChapter(book) {
 Level ${stage.id} (vocabulary-based estimate): ${style}. This chapter: about ${book.len} words.
 The learner should understand about 95 % without help: mostly words they already know, at most about one new word every two sentences; new words must be guessable from context and come back 2–3 times in the chapter.
 Words the learner knows (for orientation): ${known.length ? known.join(', ') : 'almost none'}.
-${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\nWrite chapter ${book.chapters.length + 1}: continue with the same characters and keep it consistent.\n` : 'Write chapter 1: introduce 2–3 characters with names and a small goal or mystery.\n'}
+${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\n${book.bible ? `Story notes (characters, open threads, plan):\n${book.bible}\n` : ''}Full text of the previous chapter ${book.chapters.length}:\n${lastText}\nWrite chapter ${book.chapters.length + 1}: pick up directly where the previous chapter ended – resolve or continue its final hook, same characters, same places, consistent facts. The reader must feel it is the same story.\n` : 'Write chapter 1: introduce 2–3 characters with names and a small goal or mystery that can carry about 8 chapters.\n'}
 ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a good author of easy readers would – simple, never unnatural. Make it engaging: concrete scenes, some dialogue, and end the chapter with a small hook.
-Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
+Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the next 2–3 chapters toward the story goal; "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
     [{ role: 'user', content: `Write chapter ${book.chapters.length + 1}.` }], READ_SCHEMA, 16000);
   cost += r.cost;
   if (goodChapter(r.data)) break;
@@ -2168,6 +2170,7 @@ Return: "book" = a short title for the whole story in ${lang} (keep it if it alr
   const d = r.data;
   d.sentences = d.sentences.filter(x => x && x.t && x.t.trim());
   if (!book.title) book.title = d.book;
+  if (d.bible) book.bible = d.bible;
   book.chapters.push({ n: book.chapters.length + 1, title: d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now() });
   book.ts = Date.now();
   persist();

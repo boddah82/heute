@@ -78,7 +78,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Alter Test zum Einstufungstest stürzt seit der Effizienz-Änderung ab (Hilfsfunktion fehlt). App nicht betroffen. Reparieren noch nicht entschieden.
 - #46 Beispielsätze mit echter Claude-API noch ungetestet.
 - 🗣 Nacherzählen/4-3-2 nur simuliert getestet (Test 38); Wortzählung bei 4 Min. Dauer-Erkennung am Handy unbestätigt. Wegweiser nur simuliert getestet (Test 39); Ricky wählt 30 Min. (18.12., Einstellung Tagesziel). Offen: 🎙-Knopf kleiner, solange der Wegweiser da ist? Ursache des leeren Kapitels (20.12.) unbekannt, nur abgefangen.
-- Kapitel-Zusammenhang (22.12.) nur simuliert getestet (Test 46). Stimmen pro Person + Erzähler: Vorschlag gemacht (Handy-Stimmen kostenlos oder Google-Stimmen), Entscheidung offen.
+- Kapitel-Zusammenhang (22.12.) nur simuliert getestet (Test 47). Stimmen pro Person + Erzähler: Vorschlag gemacht (Handy-Stimmen kostenlos oder Google-Stimmen), Entscheidung offen.
 - 🎙 Sprechen nur simuliert getestet; Italienisch-Qualität von Haiku 5.5 und echte Kosten pro Gespräch unbestätigt.
 - Nie echt getestet (nur simuliert): Claude-API, Mikrofon/Kamera, Gerätestimmen, Gist-Sync.
 - Bilder/Orte/Tagesauftrag (02.11.2026) nur simuliert getestet; Emoji-Darstellung hängt vom Gerät ab.

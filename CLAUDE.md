@@ -70,6 +70,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - 13.12.2026: 🎙 Sprechen (`#speak`): großer Knopf oben auf der Startseite, eine zufällige Alltagslage (Bar, Arzt, Vermieter …), gesprochenes Gespräch mit Claude Haiku 5.5 (günstigstes Modell, geschätzt unter 1 Cent pro Gespräch), danach 2–3 bessere Sätze mit „💡 Warum so?“ automatisch in der Satz-Wiederholung (Insel „Sprechen“, kommen zuerst dran).
 
 - 22.12.2026: Kapitel hängen zusammen: neues Kapitel bekommt das ganze letzte Kapitel und Story-Notizen (`book.bible`: Personen, offene Fragen, Plan für die nächsten Kapitel); Kapitel 1 plant eine Geschichte für etwa 8 Kapitel. Geschätzt unter 1 Cent mehr pro Kapitel. Alte Geschichten bekommen die Notizen ab dem nächsten Kapitel.
+- 22.12.2026: Wortkarten aus Geschichten: Claude gibt Verben jetzt mit Person an („sai“ = „du weißt“, vorher oft nur „weiß“); hat ein Wort in einer späteren Geschichte eine andere Bedeutung, kommt sie mit „ / “ auf die Karte (höchstens 3); Knopf „🔍 Karten aus Geschichten prüfen“ unter 📖 Lesen: Claude Haiku prüft alte eigene Karten mit ihrem Satz und korrigiert nur Falsches, Lernstand bleibt (geschätzt unter 1 Cent).
 
 ## 7. Offene Punkte
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
@@ -80,6 +81,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - 🗣 Nacherzählen/4-3-2 nur simuliert getestet (Test 38); Wortzählung bei 4 Min. Dauer-Erkennung am Handy unbestätigt. Wegweiser nur simuliert getestet (Test 39); Ricky wählt 30 Min. (18.12., Einstellung Tagesziel). Offen: 🎙-Knopf kleiner, solange der Wegweiser da ist? Ursache des leeren Kapitels (20.12.) unbekannt, nur abgefangen.
 - Kapitel-Zusammenhang (22.12.) nur simuliert getestet (Test 47). Stimmen pro Person + Erzähler: Vorschlag gemacht (Handy-Stimmen kostenlos oder Google-Stimmen), Entscheidung offen.
 - 🎙 Sprechen nur simuliert getestet; Italienisch-Qualität von Haiku 5.5 und echte Kosten pro Gespräch unbestätigt.
+- Karten-Prüfen-Knopf (Test 48) nur simuliert getestet; Qualität der Haiku-Korrekturen unbestätigt.
 - Nie echt getestet (nur simuliert): Claude-API, Mikrofon/Kamera, Gerätestimmen, Gist-Sync.
 - Bilder/Orte/Tagesauftrag (02.11.2026) nur simuliert getestet; Emoji-Darstellung hängt vom Gerät ab.
 - Leises Sprechen wird im Auto schlecht erkannt (Rückmeldung 04.11.) – Chrome-Erkennung hat keine Empfindlichkeits-Einstellung.

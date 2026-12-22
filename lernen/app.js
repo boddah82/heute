@@ -2078,7 +2078,7 @@ const READ_LEN = [{ k: 150, l: 'Kurz (~150 Wörter)' }, { k: 300, l: 'Mittel (~3
 // Wort für Wort mit Zusammenhang: ctx = Hinweis, welche Bedeutung gemeint ist (z. B. suono = „spiele – ein Instrument“), base = Grundform
 const WORD_ITEMS = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'de', 'ctx', 'base'], properties: { t: { type: 'string' }, de: { type: 'string' }, ctx: { type: 'string' }, base: { type: 'string' } } } };
 function wordCtxRule() {
-  return `For every word also give "ctx" and "base". The learner sees these only on the BACK of a flashcard, after trying to remember the word – the front shows just the short German meaning. The learner wants to speak everyday language, not become a grammar expert, and hardly knows grammar even in German. So "ctx" is NOT a dictionary or grammar description, but what a good teacher would say: an aha moment, a simple rule of thumb ("Faustregel") or pattern that helps again and again, or the feeling behind the form. Max. 2 short German sentences, everyday words, no grammar terms (no "Imperfekt", "passato remoto", "Artikel", "Pronomen", "Infinitiv") – describe what it does. Only give a rule that really holds in most everyday cases; no exceptions, no lists of forms; never invent a rule – if there is no good simple rule, just say which meaning is meant here. Examples (Italian): "avevo" → de "hatte", ctx "-vo am Ende heißt: ich, früher, und zwar etwas, das eine Weile so war. Genauso ero, andavo, facevo."; "aveva" → de "hatte", ctx "-va am Ende = er/sie, früher (avevo = ich)."; "alzarono" → de "hoben", ctx "Buch-Vergangenheit, steht fast nur in Geschichten. Im Gespräch sagst du hanno alzato."; "la" (before casa) → de "die", ctx "Faustregel: Wörter auf -a sind meist weiblich, davor la oder una."; "lo" (lo vedo) → de "ihn", ctx "Kleine Wörter wie ihn/es stehen im Italienischen vor dem Verb: lo vedo = ich sehe ihn."; "suono" → de "spiele", ctx "gemeint ist ein Instrument spielen. Fußball oder ein Spiel spielen heißt giocare."; empty string if the meaning is clear and there is nothing helpful to say (most words). For English use the same style. "base" = the form you would look up in a dictionary when it differs from the word, followed by its German meaning in brackets (e.g. "suono" → "suonare (spielen)"), else empty string. ${numberRule()}`;
+  return `For every word also give "ctx" and "base". The learner sees these only on the BACK of a flashcard, after trying to remember the word – the front shows just the short German meaning. The learner wants to speak everyday language, not become a grammar expert, and hardly knows grammar even in German. So "ctx" is NOT a dictionary or grammar description, but what a good teacher would say: an aha moment, a simple rule of thumb ("Faustregel") or pattern that helps again and again, or the feeling behind the form. Max. 2 short German sentences, everyday words, no grammar terms (no "Imperfekt", "passato remoto", "Artikel", "Pronomen", "Infinitiv") – describe what it does. Only give a rule that really holds in most everyday cases; no exceptions, no lists of forms; never invent a rule – if there is no good simple rule, just say which meaning is meant here. Verb forms: "de" ALWAYS names the person, because the front of the card must tell exactly which form to say and ${settings.lang === 'it' ? 'Italian usually drops "I/you/he"' : 'the same English form can belong to several persons'} – e.g. "sai" → "du weißt" (never just "weiß"), "so" → "ich weiß", "sa" → "er/sie weiß", "andiamo" → "wir gehen"; for the polite form "Sie wissen". Examples (Italian): "avevo" → de "ich hatte", ctx "-vo am Ende heißt: ich, früher, und zwar etwas, das eine Weile so war. Genauso ero, andavo, facevo."; "aveva" → de "er/sie hatte", ctx "-va am Ende = er/sie, früher (avevo = ich)."; "alzarono" → de "sie hoben", ctx "Buch-Vergangenheit, steht fast nur in Geschichten. Im Gespräch sagst du hanno alzato."; "la" (before casa) → de "die", ctx "Faustregel: Wörter auf -a sind meist weiblich, davor la oder una."; "lo" (lo vedo) → de "ihn", ctx "Kleine Wörter wie ihn/es stehen im Italienischen vor dem Verb: lo vedo = ich sehe ihn."; "suono" → de "ich spiele", ctx "gemeint ist ein Instrument spielen. Fußball oder ein Spiel spielen heißt giocare."; empty string if the meaning is clear and there is nothing helpful to say (most words). For English use the same style. "base" = the form you would look up in a dictionary when it differs from the word, followed by its German meaning in brackets (e.g. "suono" → "suonare (spielen)"), else empty string. ${numberRule()}`;
 }
 // Zahlen ausgeschrieben lernen: im Text „quaranta“ (Ziffern würde die Sprachausgabe doppelt vorlesen), Ziffer in der Bedeutung
 function numberRule() {
@@ -2195,10 +2195,14 @@ views.read = function (root, arg) {
   const themes = readThemes();
   const opts = Object.assign({ theme: 0, len: 1, custom: '' }, load('sl.read', {}));
   if (opts.theme > themes.length) opts.theme = 0;
+  const nCheck = talkCfg.key ? storyCards().length : 0;
   root.innerHTML = `<h1>📖 Lesen</h1>
     <p class="muted small">Geschichten in Kapiteln, passend zu deinem Wortschatz (Stufe ${talkStage().id}). Einfach lesen – unbekanntes Wort antippen, dann siehst du die Bedeutung. Nachgeschlagene Wörter kommen im nächsten Kapitel wieder vor.</p>
     ${books().slice().reverse().map(b => `<a class="card step" href="#read/${b.id}"><div class="num">📖</div>
       <div class="grow"><b>${esc(b.title || 'Geschichte')}</b><div class="meta">${esc(b.themeLabel)} · ${b.chapters.length} Kapitel · ${b.chapters.filter(c => c.readTs).length} gelesen</div></div><div>›</div></a>`).join('')}
+    ${talkCfg.key && nCheck ? `<div class="card" id="rd-check"><b>🔍 Karten aus Geschichten prüfen</b>
+      <p class="muted small">Manche Wortkarten aus Geschichten sind ungenau übersetzt (z. B. „sai“ = „weiß“ statt „du weißt“). Claude Haiku prüft deine ${nCheck} Karten mit ihrem Satz und korrigiert nur, was falsch ist. Dein Lernstand bleibt. Geschätzt unter 1 Cent.${load('sl.cardcheck.' + settings.lang, null) ? ` Zuletzt geprüft: ${new Date(load('sl.cardcheck.' + settings.lang, null).ts).toLocaleDateString('de-DE')}.` : ''}</p>
+      <button class="btn" id="rd-check-go" ${cardCheckBusy ? 'disabled' : ''}>${cardCheckBusy ? '🤖 Claude prüft …' : '🔍 Jetzt prüfen'}</button><div id="rd-check-out"></div></div>` : ''}
     <div class="card">
       <b>Neue Geschichte</b>
       ${talkCfg.key ? `
@@ -2211,6 +2215,7 @@ views.read = function (root, arg) {
       : '<p class="small">Dafür brauchst du einen <a href="#talk/setup">Claude-Schlüssel</a>.</p>'}
     </div>`;
   if (!talkCfg.key) return;
+  if ($('#rd-check-go', root)) $('#rd-check-go', root).onclick = () => runCardCheck(root);
   const store = () => save('sl.read', opts);
   $$('.chips[data-name="rd-theme"] .chip', root).forEach(c => { c.onclick = () => { opts.theme = Number(c.dataset.i); store(); views.read(root); }; });
   $('#rd-custom', root).onchange = e => { opts.custom = e.target.value.trim(); store(); };
@@ -2233,6 +2238,80 @@ views.read = function (root, arg) {
     } catch (e) { readBusy = null; toast(e.message); if (location.hash === '#read') views.read(root); }
   };
 };
+// Alte Wortkarten aus Geschichten/eigenen Texten nachträglich prüfen (Rückmeldung 22.12.2026: „sai“ stand als „weiß“ da).
+// Eigene Karten (u:) mit dem ersten Satz, in dem sie vorkommen. Lernstand (state.srs) bleibt, nur die Bedeutung ändert sich.
+function storyCards() {
+  const srcs = books().flatMap(b => b.chapters.map(c => ({ lines: c.sentences }))).concat((state.texts || []).filter(t => t.lines && t.lines.length));
+  const seen = new Map();
+  srcs.forEach(src => textWordItems(src).forEach(x => {
+    if (!x.id || !x.id.startsWith('u:') || seen.has(x.id)) return;
+    const own = (state.words || []).find(w => w.id === x.id);
+    const line = src.lines[x.s];
+    if (own && line && line.t) seen.set(x.id, { id: x.id, own, sent: line.t, sentDe: line.de || '' });
+  }));
+  return [...seen.values()];
+}
+const CARD_CHECK_SCHEMA = { type: 'object', additionalProperties: false, required: ['fixes'], properties: { fixes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['i', 'de'], properties: { i: { type: 'integer' }, de: { type: 'string' } } } } } };
+// Die alte Bedeutung steht auch in den gespeicherten Kapiteln/Texten (Antippen beim Lesen, „Im Text“ auf der Rückseite) – dort mit ändern
+function fixTextWords(t, from, to) {
+  const norm = v => (v || '').replace(/-/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
+  const clean = v => (v || '').replace(/[.,!?;:«»"“”„()…—–]+/g, '').trim().toLowerCase();
+  const old = from.split(' / ').map(norm), keep = to.split(' / ').map(norm);
+  const lines = books().flatMap(b => b.chapters.flatMap(c => c.sentences || [])).concat((state.texts || []).flatMap(x => x.lines || []));
+  lines.forEach(l => (l.words || []).forEach(w => {
+    if (clean(w.t) === t.toLowerCase() && old.includes(norm(w.de)) && !keep.includes(norm(w.de))) w.de = to;
+  }));
+}
+let cardCheckBusy = false;
+async function runCardCheck(root) {
+  const items = storyCards();
+  if (!items.length || cardCheckBusy) return;
+  const lang = settings.lang === 'it' ? 'Italian' : 'English';
+  cardCheckBusy = true;
+  views.read(root);
+  let cost = 0;
+  const changed = [];
+  try {
+    for (let k = 0; k < items.length; k += 80) {
+      const part = items.slice(k, k + 80);
+      const list = part.map((x, i) => `${i}. word "${x.own.t}" | card says "${splitMeaning(x.own.d, x.id).de}" | sentence: ${x.sent}${x.sentDe ? ` (German: ${x.sentDe})` : ''}`).join('\n');
+      const r = await callClaude(
+        `You check German flashcards of a German-speaking beginner learning ${lang}. Each card: a ${lang} word, the German meaning on the card front, and a sentence where the word was used. The learner sees the German meaning and must say the ${lang} word, so the German must be correct and must point to exactly this form.
+Report ONLY cards whose German is wrong or ambiguous, with a corrected short German meaning ("de"):
+- Verb forms must name the person: "sai" → "du weißt" (not "weiß"), "so" → "ich weiß", "sa" → "er/sie weiß", "avevo" → "ich hatte", "andiamo" → "wir gehen".
+- Wrong translation, wrong meaning for the word itself, wrong number or tense → fix it.
+- Several meanings joined with " / " are fine if each one is a real meaning of the word; drop only the wrong ones.
+- Keep it short, everyday German, no grammar terms. Numbers: German number word with digits in brackets, e.g. "vierzig (40)".
+Leave correct cards out entirely. "i" = the number of the card in the list.`,
+        [{ role: 'user', content: list }], CARD_CHECK_SCHEMA, 8000, { model: SPEAK_MODEL, effort: 'low' });
+      cost += r.cost;
+      ((r.data && r.data.fixes) || []).forEach(f => {
+        const x = part[f.i];
+        const de = (f.de || '').trim();
+        if (!x || !de) return;
+        const m = splitMeaning(x.own.d, x.id);
+        if (m.de.trim() === de) return;
+        changed.push({ t: x.own.t, from: m.de, to: de });
+        fixTextWords(x.own.t, m.de, de);
+        x.own.d = joinMeaning(Object.assign(m, { de }));
+        x.own.ts = Date.now();
+      });
+    }
+    persist();
+    save('sl.cardcheck.' + settings.lang, { ts: Date.now(), n: changed.length });
+    cardCheckBusy = false;
+    if (location.hash !== '#read') return;
+    views.read(root);
+    const out = $('#rd-check-out', root);
+    if (out) out.innerHTML = `<p class="small"><b>${changed.length ? `${changed.length} von ${items.length} Karten korrigiert` : `Alle ${items.length} Karten stimmen`}</b> (≈ $${cost.toFixed(3)})</p>`
+      + (changed.length ? `<ul class="small">${changed.map(c => `<li><b>${esc(c.t)}</b>: <s>${esc(c.from)}</s> → ${esc(c.to)}</li>`).join('')}</ul><p class="muted small">Stimmt eine Korrektur nicht, kannst du die Karte in der Abfrage mit „✎ Korrigieren“ selbst ändern.</p>` : '');
+  } catch (e) {
+    cardCheckBusy = false;
+    if (changed.length) persist();
+    toast(e.message);
+    if (location.hash === '#read') views.read(root);
+  }
+}
 function readBook(root, book) {
   save('sl.readcur', book.id);
   root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a><a href="#read" id="rd-newstory">➕ Neue Geschichte</a></div>
@@ -5177,6 +5256,7 @@ function textQueue(tx, sents) {
   }
   const key = id => settings.cardRev ? 'r:' + id : id;
   const items = textWordItems(tx);
+  addMeanings(items);
   const due = items.filter(x => x.id && state.srs[key(x.id)] && state.srs[key(x.id)].due <= t).map(x => key(x.id)).slice(0, REVIEW_CAP);
   const fresh = items.filter(x => !(x.id && state.srs[key(x.id)])).slice(0, Math.min(TEXT_NEW_W, room)).map(x => {
     if (!x.id) { x.id = 'u:' + uid(); state.words.push({ id: x.id, t: x.t, d: wordMeaning(x), ts: Date.now() }); }
@@ -5184,6 +5264,23 @@ function textQueue(tx, sents) {
   });
   return due.concat(fresh);
 }
+// Gleiche Schreibung = eine Karte. Bedeutet das Wort in diesem Text etwas anderes (porta = Tür / bringt),
+// kommt die neue Bedeutung dazu statt still verloren zu gehen (Rückmeldung 22.12.2026). Nur eigene Karten (u:), höchstens 3 Bedeutungen.
+function addMeanings(items) {
+  const norm = v => v.toLowerCase().replace(/\s+/g, ' ').trim();
+  items.forEach(x => {
+    if (!x.id || !x.id.startsWith('u:') || !x.de) return;
+    const own = (state.words || []).find(w => w.id === x.id);
+    if (!own) return;
+    const m = splitMeaning(own.d, own.id);
+    const parts = m.de.split(' / ').map(norm).filter(Boolean);
+    const add = norm(x.de);
+    if (!add || parts.length >= 3 || parts.some(q => q.includes(add) || add.includes(q))) return;
+    own.d = joinMeaning(Object.assign(m, { de: m.de + ' / ' + x.de.trim() }));
+    own.ts = Date.now();
+  });
+}
+function joinMeaning(m) { return m.de + (m.ctx ? ` (${m.ctx})` : '') + (m.base ? ` · Grundform: ${m.base}` : ''); }
 function textRound(root, tx, sents) {
   const back = tx.back || '#texts/' + tx.id;
   const rev = !sents && !!settings.cardRev;

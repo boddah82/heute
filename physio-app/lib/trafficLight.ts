@@ -21,25 +21,25 @@ function intensityLight(entry: CheckIn): TrafficLight {
   return "RED";
 }
 
-// Anstieg: Ein Anstieg um mehr als 2 Punkte ist laut Ahura Kap. 6 ein
-// Warnzeichen. Solange der Wert danach im erlaubten Bereich bleibt, nur
-// "beobachten" (Gelb), kein eigenes Rot – die absolute Grenze und die
-// Erholung am nächsten Tag entscheiden.
+// Anstieg wie bei Gino (Reiz-Reaktions-Tracker, Video mit Ahura):
+// kein Anstieg = Grün, +1 bis +2 = Gelb, mehr als +2 = Rot.
+// Rickys Entscheidung vom 22.12.2026.
 function spikeLight(spike: number): TrafficLight {
-  if (spike <= 2) return "GREEN";
-  return "YELLOW";
+  if (spike <= 0) return "GREEN";
+  if (spike <= 2) return "YELLOW";
+  return "RED";
 }
 
-// Erholung: Rückkehr zum Schmerzniveau von vor der Aktivität (painBefore)
+// Erholung: Rückkehr zum Schmerzniveau von vor der Aktivität (painBefore).
+// Wie bei Gino: innerhalb 24 h zurück = Grün, 24–48 h = Gelb, länger = Rot.
+// Fehlt der 48-h-Wert, bleibt ein erhöhter 24-h-Wert nicht "offen":
+// über 5/10 = Rot (Warnschwelle), sonst Gelb bis zum Nachtrag.
+// Rickys Entscheidung vom 22.12.2026.
 function recoveryLight(entry: CheckIn): TrafficLight {
   const baseline = entry.painBefore;
   if (entry.pain24h !== undefined && entry.pain24h <= baseline) return "GREEN";
-  if (entry.pain48h !== undefined && entry.pain48h <= baseline) return "YELLOW";
-  if (entry.pain48h !== undefined && entry.pain48h > baseline) return "RED";
-  if (entry.pain24h !== undefined && entry.pain24h > baseline) {
-    // über 24h hinaus noch erhöht, aber 48h-Wert fehlt noch -> abwarten
-    return "PENDING";
-  }
+  if (entry.pain48h !== undefined) return entry.pain48h <= baseline ? "YELLOW" : "RED";
+  if (entry.pain24h !== undefined) return entry.pain24h > PAIN_WARN_ABOVE ? "RED" : "YELLOW";
   // Noch keine Nachverfolgung eingetragen
   return "PENDING";
 }
@@ -76,17 +76,21 @@ export function assess(entry: CheckIn): CheckInAssessment {
   parts.push(
     spikeValue <= 0
       ? "Kein Schmerzanstieg durch die Aktivität."
-      : spike === "GREEN"
-      ? `Leichter Schmerzanstieg um ${spikeValue} Punkt(e).`
-      : `Anstieg um ${spikeValue} Punkte – mehr als 2, im Blick behalten.`
+      : spike === "YELLOW"
+      ? `Leichter Schmerzanstieg um ${spikeValue} Punkt(e) – im Blick behalten.`
+      : `Anstieg um ${spikeValue} Punkte – mehr als 2, das war zu viel.`
   );
   parts.push(
     recovery === "GREEN"
       ? "Am nächsten Tag (24 h) wieder auf dem Ausgangswert."
       : recovery === "YELLOW"
-      ? "Rückkehr zum Ausgangsniveau erst nach 24–48 Stunden."
+      ? entry.pain48h === undefined
+        ? "Nach 24 Stunden noch nicht wieder auf dem Ausgangswert – bitte den Wert nach 48 h nachtragen."
+        : "Rückkehr zum Ausgangsniveau erst nach 24–48 Stunden."
       : recovery === "RED"
-      ? "Auch nach 48 Stunden noch nicht zurück auf Ausgangsniveau."
+      ? entry.pain48h === undefined
+        ? `Nach 24 Stunden deutlich erhöht (über ${PAIN_WARN_ABOVE} von 10).`
+        : "Auch nach 48 Stunden noch nicht zurück auf Ausgangsniveau."
       : "Erholungsverlauf noch offen – trage den Schmerz nach 24h/48h nach."
   );
 

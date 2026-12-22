@@ -2181,7 +2181,7 @@ views.read = function (root, arg) {
     else nextChapter(root, book);
     return;
   }
-  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell' || mode === 'flow') { if (mode === 'flow') retellStep = { id: retellKey(book, ch), step: '432', round: 0, words: [] }; retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
+  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell' || mode === 'flow' || mode === 'again') { if (mode === 'flow') retellStep = { id: retellKey(book, ch), step: '432', round: 0, words: [] }; if (mode === 'again') retellStep = { id: retellKey(book, ch), step: 'say' }; retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
   const opts = Object.assign({ theme: 0, len: 1, custom: '' }, load('sl.read', {}));
@@ -2306,7 +2306,7 @@ function readChapter(root, book, ch) {
       : '<b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button>'}</div>
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
       <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
-      <a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">${ch.retell && ch.retell.fb ? '🔁 Nochmal nacherzählen / 4-3-2' : '🗣 Nacherzählen'}</a></div>
+      ${ch.retell && ch.retell.fb ? `<div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn primary" href="#read/${book.id}~${ch.n}~again" id="rd-retell-go">🔁 Nochmal nacherzählen</a><a class="btn" href="#read/${book.id}~${ch.n}~flow" id="rd-flow-go">⏱ 4-3-2</a><a class="btn small" href="#read/${book.id}~${ch.n}~retell" id="rd-fb-go">Letzte bessere Fassung</a></div>` : `<a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a>`}</div>
     ${isLast && talkCfg.key ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ Kapitel ${book.chapters.length + 1} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
   const pop = $('#rd-pop', root);
   const stopRead = () => {

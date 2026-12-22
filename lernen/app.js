@@ -2119,11 +2119,12 @@ function markWord(txt, w) {
 }
 
 const READ_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['book', 'title', 'sentences', 'summary', 'questions', 'bible'],
+  type: 'object', additionalProperties: false, required: ['book', 'title', 'sentences', 'summary', 'questions', 'bible', 'cast'],
   properties: {
     book: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, bible: { type: 'string' },
-    sentences: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'de', 'para', 'words'], properties: {
-      t: { type: 'string' }, de: { type: 'string' }, para: { type: 'boolean' },
+    cast: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'g'], properties: { name: { type: 'string' }, g: { type: 'string', enum: ['m', 'f'] } } } },
+    sentences: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'de', 'para', 'words', 'sp'], properties: {
+      t: { type: 'string' }, de: { type: 'string' }, para: { type: 'boolean' }, sp: { type: 'string' },
       words: WORD_ITEMS,
     } } },
     questions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['q', 'options', 'answer', 'explain'], properties: {
@@ -2161,7 +2162,7 @@ The learner should understand about 95 % without help: mostly words they already
 Words the learner knows (for orientation): ${known.length ? known.join(', ') : 'almost none'}.
 ${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\n${book.bible ? `Story notes (characters, open threads, plan):\n${book.bible}\n` : ''}Full text of the previous chapter ${book.chapters.length}:\n${lastText}\nWrite chapter ${book.chapters.length + 1}: pick up directly where the previous chapter ended – resolve or continue its final hook, same characters, same places, consistent facts. The reader must feel it is the same story.\n` : 'Write chapter 1: introduce 2–3 characters with names and a small goal or mystery that can carry about 8 chapters.\n'}
 ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a good author of easy readers would – simple, never unnatural. Make it engaging: concrete scenes, some dialogue, and end the chapter with a small hook.
-Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the next 2–3 chapters toward the story goal; "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
+Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "sp" = name of the character whose words are spoken aloud in this sentence ("" if none; put direct speech always in ${settings.lang === 'it' ? '«…»' : '“…”'} quotes, the audiobook reads it in that character's voice), "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "cast" = every character who speaks in the story so far, with "name" exactly as used in "sp" and "g" = gender m/f (keep earlier names: ${JSON.stringify(book.cast || [])}); "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the next 2–3 chapters toward the story goal; "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
     [{ role: 'user', content: `Write chapter ${book.chapters.length + 1}.` }], READ_SCHEMA, 16000);
   cost += r.cost;
   if (goodChapter(r.data)) break;
@@ -2171,7 +2172,8 @@ Return: "book" = a short title for the whole story in ${lang} (keep it if it alr
   d.sentences = d.sentences.filter(x => x && x.t && x.t.trim());
   if (!book.title) book.title = d.book;
   if (d.bible) book.bible = d.bible;
-  book.chapters.push({ n: book.chapters.length + 1, title: d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now() });
+  mergeCast(book, d.cast);
+  book.chapters.push({ n: book.chapters.length + 1, title: d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now(), voiced: d.sentences.some(x => typeof x.sp === 'string') });
   book.ts = Date.now();
   persist();
   return cost;
@@ -2357,6 +2359,132 @@ function chapterWords(ch) {
 // Lesekapitel als Quelle für textRound()/textStats() (Wörter-Runden wie bei eigenen Texten)
 function chapterSrc(book, ch) { return { lines: ch.sentences, title: ch.title, back: `#read/${book.id}~${ch.n}`, islandId: 'read-' + book.id, islandTitle: '📖 ' + book.title, book, ch }; }
 
+// ---------- 🔊 Google-Stimmen fürs Vorlesen (Rückmeldung 22.12.2026: Erzähler + eigene Stimme pro Person) ----------
+// Optional, eigener Google-Cloud-Schlüssel (talkCfg.gkey, nur in diesem Browser). Chirp 3 HD: 1 Mio. Zeichen/Monat frei, danach 30 $/Mio. (Preis 22.12.2026).
+// Ton wird je Text+Stimme in IndexedDB gespeichert → Wiederholen kostet nichts. Ohne Schlüssel oder bei Fehler: Handy-Stimme wie bisher.
+const ttsDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('sl-tts', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('a');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('a', mode);
+      const req = fn(tx.objectStore('a'));
+      tx.oncomplete = () => res(req ? req.result : undefined);
+      tx.onerror = () => rej(tx.error);
+    });
+  };
+  return { get: k => run('readonly', st => st.get(k)), put: (k, v) => run('readwrite', st => st.put(v, k)) };
+})();
+const GTTS = 'https://texttospeech.googleapis.com/v1/';
+function gttsOn() { return !!talkCfg.gkey; }
+function gttsChars() { return load('sl.ttschars', {})[new Date().toISOString().slice(0, 7)] || 0; }
+async function gttsFetch(path, body) {
+  const r = await fetch(GTTS + path, { method: body ? 'POST' : 'GET', headers: Object.assign({ 'x-goog-api-key': talkCfg.gkey }, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('Google-Stimme: ' + ((j.error && j.error.message) || r.status));
+  return j;
+}
+// Chirp-3-HD-Stimmen der Lernsprache, nach Geschlecht, einmal pro Gerät geholt
+async function gttsVoices() {
+  const code = langCode(), ck = 'sl.gvoices.' + code, have = load(ck, null);
+  if (have && have.m && have.f) return have;
+  const j = await gttsFetch('voices?languageCode=' + code);
+  const vs = (j.voices || []).filter(v => /Chirp3-HD/.test(v.name) && (v.languageCodes || []).includes(code)).sort((a, b) => a.name.localeCompare(b.name));
+  const out = { m: vs.filter(v => v.ssmlGender === 'MALE').map(v => v.name), f: vs.filter(v => v.ssmlGender === 'FEMALE').map(v => v.name) };
+  if (!out.m.length && !out.f.length) throw new Error('Google-Stimme: keine Chirp-3-HD-Stimme für ' + code);
+  if (!out.m.length) out.m = out.f; if (!out.f.length) out.f = out.m;
+  save(ck, out);
+  return out;
+}
+// Erzähler fest, jede Person bekommt beim ersten Auftritt eine eigene Stimme ihres Geschlechts (gespeichert im Buch)
+async function gttsVoiceFor(book, sp) {
+  const vs = await gttsVoices();
+  const narrator = vs.m.find(n => /Charon/.test(n)) || vs.m[0];
+  if (!sp) return narrator;
+  book.voiceMap = book.voiceMap || {};
+  if (book.voiceMap[sp]) return book.voiceMap[sp];
+  const c = (book.cast || []).find(x => x.name === sp) || {};
+  const pool = vs[c.g === 'm' ? 'm' : 'f'];
+  const used = new Set(Object.values(book.voiceMap).concat(narrator));
+  const v = pool.find(n => !used.has(n)) || pool[Object.keys(book.voiceMap).length % pool.length];
+  book.voiceMap[sp] = v; persist();
+  return v;
+}
+const gttsMem = new Map();
+function gttsClip(text, voice) {
+  const k = voice + '|' + text;
+  if (!gttsMem.has(k)) gttsMem.set(k, (async () => {
+    let b64 = await ttsDB.get(k).catch(() => null);
+    if (!b64) {
+      const j = await gttsFetch('text:synthesize', { input: { text }, voice: { languageCode: langCode(), name: voice }, audioConfig: { audioEncoding: 'MP3' } });
+      b64 = j.audioContent;
+      const u = load('sl.ttschars', {}), mo = new Date().toISOString().slice(0, 7);
+      u[mo] = (u[mo] || 0) + text.length; save('sl.ttschars', u);
+      ttsDB.put(k, b64).catch(() => {});
+    }
+    return 'data:audio/mpeg;base64,' + b64;
+  })().catch(e => { gttsMem.delete(k); throw e; }));
+  return gttsMem.get(k);
+}
+// Satz in Teile: Wörtliche Rede in «…» / “…” / "…" spricht die Person (s.sp), der Rest der Erzähler
+function speechParts(s) {
+  const t = s.t, sp = s.sp || '';
+  if (!sp) return [{ t, sp: '' }];
+  const re = /(«[^»]*»|“[^”]*”|"[^"]*")/g;
+  if (!re.test(t)) return [{ t, sp }];
+  return t.split(re).map(x => x.trim()).filter(x => /\p{L}/u.test(x)).map(x => /^[«“"]/.test(x) ? { t: x, sp } : { t: x, sp: '' });
+}
+let gttsAudio = null;
+function gttsStop() { if (gttsAudio) { gttsAudio.pause(); gttsAudio.onended = null; gttsAudio = null; } }
+function gttsPlay(url, token) {
+  return new Promise(res => {
+    if (token && token.stop) return res();
+    const a = new Audio(url);
+    gttsAudio = a;
+    a.playbackRate = settings.rate || 1;
+    a.onended = a.onerror = () => res();
+    a.play().catch(() => res());
+    if (token) token.audio = a;
+  });
+}
+async function sentenceParts(book, s) { return Promise.all(speechParts(s).map(async p => ({ t: p.t, voice: await gttsVoiceFor(book, p.sp) }))); }
+// Einen Satz vorlesen; Google-Stimmen wenn eingerichtet, sonst (oder bei Fehler) Handy-Stimme
+async function readSentence(book, s, token, next) {
+  if (gttsOn() && !(token && token.gfail)) {
+    try {
+      const parts = await sentenceParts(book, s);
+      const urls = parts.map(p => gttsClip(p.t, p.voice));
+      if (next) sentenceParts(book, next).then(ps => ps.forEach(p => gttsClip(p.t, p.voice).catch(() => {}))).catch(() => {}); // nächsten Satz schon laden
+      for (const u of urls) { if (token && token.stop) return; await gttsPlay(await u, token); }
+      return;
+    } catch (e) { if (token) token.gfail = true; toast(e.message + ' – ich lese mit der Handy-Stimme weiter.'); }
+  }
+  await speakP(s.t);
+}
+// Alte Kapitel ohne Sprecher-Angabe: einmal von Claude Haiku zuordnen lassen (geschätzt unter 0,1 Cent)
+const SPEAKER_SCHEMA = { type: 'object', additionalProperties: false, required: ['cast', 'lines'], properties: {
+  cast: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'g'], properties: { name: { type: 'string' }, g: { type: 'string', enum: ['m', 'f'] } } } },
+  lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['i', 'sp'], properties: { i: { type: 'integer' }, sp: { type: 'string' } } } },
+} };
+async function tagSpeakers(book, ch) {
+  const r = await callClaude(`You prepare a story chapter for an audiobook with a narrator and one voice per character. For every sentence that contains words spoken aloud by a character (direct speech), name that character. Use the same names as in the known cast: ${JSON.stringify(book.cast || [])}. Return "cast" = every speaking character with name and gender (m/f), "lines" = only the sentences with direct speech: "i" = sentence number, "sp" = character name.`,
+    [{ role: 'user', content: ch.sentences.map((s, i) => `${i}: ${s.t}`).join('\n') }], SPEAKER_SCHEMA, 2000, { model: SPEAK_MODEL, effort: 'low' });
+  mergeCast(book, r.data.cast);
+  ch.sentences.forEach(s => { s.sp = ''; });
+  (r.data.lines || []).forEach(l => { if (ch.sentences[l.i]) ch.sentences[l.i].sp = l.sp; });
+  ch.voiced = true; book.ts = Date.now(); persist();
+}
+function mergeCast(book, cast) {
+  book.cast = book.cast || [];
+  (cast || []).forEach(c => { if (c && c.name && !book.cast.some(x => x.name === c.name)) book.cast.push({ name: c.name, g: c.g === 'm' ? 'm' : 'f' }); });
+}
+
 let readToken = null;
 function readChapter(root, book, ch) {
   const isLast = ch.n === book.chapters.length;
@@ -2369,6 +2497,7 @@ function readChapter(root, book, ch) {
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
       <label class="inline small" style="margin:0"><input type="checkbox" id="rd-loop" ${book.loop ? 'checked' : ''}> 🔁 Schleife</label>
     </div>
+    <p class="muted small" style="margin:0 0 8px">${gttsOn() ? '🔊 Erzähler + eigene Stimme pro Person (Google)' : '<a href="#talk/setup">🔊 Natürliche Stimmen einrichten</a> – Erzähler + eigene Stimme pro Person'}</p>
     ${sentRepSelect('rd-rep')}
     <div class="card reader" id="rd-text">${ch.sentences.map((s, i) => `${s.para && i ? '</p>' : ''}${s.para || !i ? '<p>' : ''}<span class="rs" data-s="${i}">${(s.words && s.words.length ? s.words : s.t.split(/\s+/).map(t => ({ t, de: '' }))).map((w, j) => `<span class="rw" data-w="${i}-${j}">${esc(w.t)}</span>`).join(' ')}</span> `).join('')}</p></div>
     <div id="rd-pop" class="rpop" hidden></div>
@@ -2401,6 +2530,7 @@ function readChapter(root, book, ch) {
     if (readToken) readToken.stop = true;
     readToken = null;
     speechSynthesis.cancel();
+    gttsStop();
     listening = false;
     $('#rd-play', root).textContent = '▶ Vorlesen';
     $$('.rs.now', root).forEach(x => x.classList.remove('now'));
@@ -2456,13 +2586,18 @@ function readChapter(root, book, ch) {
     const token = { stop: false };
     readToken = token;
     listening = true;
+    if (gttsOn() && !ch.voiced && talkCfg.key) {
+      btn.textContent = '🤖 Stimmen verteilen …';
+      try { await tagSpeakers(book, ch); } catch (e) { toast('Personen nicht erkannt – alles mit Erzählerstimme. ' + e.message); ch.voiced = true; }
+      if (token.stop) return;
+    }
     btn.textContent = '■ Stopp';
     do {
       for (let i = 0; i < ch.sentences.length && !token.stop; i++) {
         $$('.rs', root).forEach(x => x.classList.toggle('now', Number(x.dataset.s) === i));
         const el = $(`.rs[data-s="${i}"]`, root);
         if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        await speakP(ch.sentences[i].t);
+        await readSentence(book, ch.sentences[i], token, ch.sentences[i + 1]);
         if (!token.stop) await wait(400);
       }
       if (book.loop && !token.stop) await wait(2500);
@@ -6068,6 +6203,14 @@ function talkSetup(root) {
       <p class="muted small">Ein Gespräch mit 15–20 Wechseln kostet mit Opus 5.5 grob 30–80 Cent (Schätzung, nicht gemessen), mit Sonnet etwa die Hälfte, mit Haiku ein Viertel – je länger das Gespräch, desto teurer jeder weitere Wechsel. Diesen Monat geschätzt verbraucht: <b>$${spent.toFixed(2)}</b> (auf diesem Gerät).</p>
       <p class="muted small">Der Schlüssel wird nur in diesem Browser gespeichert (nicht im Sync, nicht im Backup) und direkt an die Claude-API geschickt. Wer Zugriff auf dein entsperrtes Gerät hat, könnte ihn auslesen – deshalb ein Limit in der Console setzen.</p>
       <div class="row"><button class="btn primary grow" id="save">Speichern</button>${talkCfg.key ? '<button class="btn danger" id="del">Schlüssel löschen</button>' : ''}</div>
+    </div>
+    <div class="card stack" id="gtts">
+      <b>🔊 Natürliche Stimmen fürs Vorlesen (Google, optional)</b>
+      <p class="small">Geschichten klingen wie ein Hörbuch: ein Erzähler und für jede Person eine eigene Stimme. Ohne Schlüssel liest die Handy-Stimme.</p>
+      <p class="small">1. Auf <b>console.cloud.google.com</b> anmelden, ein Projekt anlegen und ein Abrechnungskonto verbinden (Google verlangt es auch für die Gratis-Menge).<br>2. Unter „APIs &amp; Dienste“ die <b>Cloud Text-to-Speech API</b> aktivieren.<br>3. Unter „Anmeldedaten“ einen <b>API-Schlüssel</b> erstellen. Beim Schlüssel „Websites“ einschränken auf <b>boddah82.github.io/*</b> und nur die Text-to-Speech API erlauben.<br>4. Optional: unter „Abrechnung → Budgets“ ein Budget mit Warnung setzen.<br>5. Schlüssel hier einfügen.</p>
+      <input type="password" id="gk" placeholder="AIza…" value="${esc(talkCfg.gkey || '')}" autocomplete="off">
+      <p class="muted small">Kosten: 1 Mio. Zeichen im Monat gratis (grob 500 Kapitel), danach 30 $ pro 1 Mio. Zeichen, also grob 5 Cent pro Kapitel (Preis von Google, Stand 22.12.2026). Einmal gehörte Sätze werden gespeichert und kosten beim Wiederholen nichts. Diesen Monat neu vertont: <b>${gttsChars().toLocaleString('de-DE')} Zeichen</b>. Alte Kapitel: Claude Haiku ordnet einmal zu, wer spricht (geschätzt unter 0,1 Cent).</p>
+      <div class="row"><button class="btn primary grow" id="gsave">Speichern</button><button class="btn" id="gtest" ${talkCfg.gkey ? '' : 'disabled'}>▶ Probe</button>${talkCfg.gkey ? '<button class="btn danger" id="gdel">Löschen</button>' : ''}</div>
     </div>`;
   $('#m', root).onchange = e => { settings.talkModel = e.target.value; saveSettings(); };
   $('#save', root).onclick = () => {
@@ -6080,6 +6223,21 @@ function talkSetup(root) {
     else if (talkCfg.key) { if (location.hash === '#talk') route(); else location.hash = '#talk'; }
   };
   if ($('#del', root)) $('#del', root).onclick = () => { talkCfg.key = ''; saveTalkCfg(); route(); };
+  $('#gsave', root).onclick = () => { talkCfg.gkey = $('#gk', root).value.trim(); saveTalkCfg(); toast(talkCfg.gkey ? 'Google-Schlüssel gespeichert' : 'Kein Google-Schlüssel'); talkSetup(root); };
+  if ($('#gdel', root)) $('#gdel', root).onclick = () => { talkCfg.gkey = ''; saveTalkCfg(); talkSetup(root); };
+  $('#gtest', root).onclick = async e => {
+    const b = e.target; b.disabled = true; b.textContent = '…';
+    try {
+      const vs = await gttsVoices();
+      const it = settings.lang === 'it';
+      const tk = { stop: false };
+      const demo = { title: '', cast: [{ name: 'A', g: 'f' }, { name: 'B', g: 'm' }] };
+      for (const s of (it ? [{ t: 'Era una sera tranquilla.', sp: '' }, { t: '«Ciao, come stai?»', sp: 'A' }, { t: '«Bene, grazie!»', sp: 'B' }] : [{ t: 'It was a quiet evening.', sp: '' }, { t: '“Hi, how are you?”', sp: 'A' }, { t: '“Fine, thanks!”', sp: 'B' }]))
+        await readSentence(demo, s, tk);
+      if (!tk.gfail) toast(`Google-Stimmen gehen (${vs.m.length + (vs.f === vs.m ? 0 : vs.f.length)} Stimmen)`);
+    } catch (err) { toast(err.message); }
+    b.disabled = false; b.textContent = '▶ Probe';
+  };
 }
 
 function talkStart(root) {

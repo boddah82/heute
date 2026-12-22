@@ -11,10 +11,10 @@ import {
   usePatientRecord,
   useLeadSymptoms,
   applyErstbogenEdit,
+  usePatients,
 } from "@/lib/storage";
 import RegionSelector from "./RegionSelector";
 import CheckInForm from "./CheckInForm";
-import EntryCard from "./EntryCard";
 import OpenFollowUpsBanner from "./OpenFollowUpsBanner";
 import PDDMForm from "./PDDMForm";
 import PDDMResultCard from "./PDDMResultCard";
@@ -29,6 +29,9 @@ import { getRegion } from "@/lib/regions";
 import ErstbogenForm from "./ErstbogenForm";
 import DraftBanner from "./DraftBanner";
 import PaperTrackerImport from "./PaperTrackerImport";
+import PainTrendChart from "./PainTrendChart";
+import CheckInTable from "./CheckInTable";
+import VerlaufPrintable from "./VerlaufPrintable";
 import { draftKeyFor } from "@/lib/erstbogenDraft";
 import HypothesisCard from "./HypothesisCard";
 
@@ -63,6 +66,9 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
   const [pddmMode, setPddmMode] = useState<null | "live" | "paper" | "erstbogen">(null);
   const [editing, setEditing] = useState<PDDMAssessment | null>(null);
   const [viewing, setViewing] = useState<PDDMAssessment | null>(null);
+  const [printingVerlauf, setPrintingVerlauf] = useState(false);
+  const { patients } = usePatients();
+  const patientLabel = patients.find((p) => p.id === patientId)?.name ?? "";
   // Alle gespeicherten Erstbögen dieses Mandanten – egal unter welchem Bereich
   // gespeichert, damit "Bearbeiten" immer auffindbar ist.
   const savedIntakes = [...(record?.pddm ?? [])]
@@ -135,11 +141,24 @@ export default function PatientDataEntry({ patientId }: { patientId: string }) {
           <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6">Noch keine Check-ins für diesen Bereich.</p>
         ) : (
           <div className="space-y-3">
+            <button
+              onClick={() => {
+                setPrintingVerlauf(true);
+                requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
+              }}
+              className="w-full rounded-lg bg-brand-700 text-white font-semibold py-2.5 text-sm"
+            >
+              🖨 Verlauf für Patienten drucken / als PDF
+            </button>
+            <PainTrendChart entries={entries} />
+            <CheckInTable entries={entries} onUpdate={updateEntry} onDelete={deleteEntry} />
             <LoadProgress entries={entries} />
             <ActivityReliability entries={entries} />
-            {entries.map((entry) => (
-              <EntryCard key={entry.id} entry={entry} onUpdate={updateEntry} onDelete={deleteEntry} />
-            ))}
+            {printingVerlauf && (
+              <div className="hidden print:block">
+                <VerlaufPrintable entries={entries} patientLabel={patientLabel} regionLabel={getRegion(regionId).label} />
+              </div>
+            )}
           </div>
         ))}
 

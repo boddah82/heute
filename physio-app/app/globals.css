@@ -49,6 +49,11 @@ body {
   #printable-questionnaire * {
     visibility: visible;
   }
+  /* Alles, was nicht zur Druckseite gehört, ganz entfernen – sonst
+     erzeugt die unsichtbare restliche App leere Zusatzseiten. */
+  body *:not(:has(#printable-questionnaire)):not(#printable-questionnaire):not(#printable-questionnaire *) {
+    display: none !important;
+  }
   #printable-questionnaire {
     position: absolute;
     top: 0;

@@ -2465,7 +2465,26 @@ async function readSentence(book, s, token, next) {
       return;
     } catch (e) { if (token) token.gfail = true; toast(e.message + ' – ich lese mit der Handy-Stimme weiter.'); }
   }
-  await speakP(s.t);
+  // Handy-Stimmen (kostenlos): Teile wie bei Google, jede Person mit eigener Stimme oder verstellter Tonhöhe/Tempo
+  for (const p of speechParts(s)) { if (token && token.stop) return; await speakP(p.t, deviceVoiceFor(book, p.sp)); }
+}
+// Rückmeldung 23.12.2026: Personen auch ohne Google-Schlüssel unterscheiden. Android hat oft nur eine italienische Stimme →
+// dann Tonhöhe + Tempo: Männer tiefer, Frauen höher, die zweite Person gleichen Geschlechts noch etwas anders.
+const DEV_LOOK = { m: [[0.8, 0.95], [0.65, 1.05], [0.9, 0.88]], f: [[1.3, 1.0], [1.5, 1.08], [1.18, 0.92]] };
+function deviceVoiceFor(book, sp) {
+  const base = pickVoice(settings.lang);
+  if (!sp) return base ? { voice: base } : {};
+  const cast = book.cast || [];
+  const c = cast.find(x => x.name === sp) || { g: 'f' };
+  const g = c.g === 'm' ? 'm' : 'f';
+  const n = Math.max(0, cast.filter(x => (x.g === 'm' ? 'm' : 'f') === g).findIndex(x => x.name === sp));
+  // andere Gerätestimmen derselben Sprache: zugeordnete (Mann/Frau unter ⚙️) zuerst, sonst ungeordnete
+  const others = storyVoices().filter(v => !base || v.name !== base.name);
+  const pool = others.filter(v => (settings.voiceGender || {})[v.name] === g);
+  const rate = settings.rate || 0.9;
+  if (pool.length > n) return { voice: pool[n], rate };
+  const look = DEV_LOOK[g][n % 3];
+  return Object.assign(base ? { voice: base } : {}, { pitch: look[0], rate: rate * look[1] });
 }
 // Alte Kapitel ohne Sprecher-Angabe: einmal von Claude Haiku zuordnen lassen (geschätzt unter 0,1 Cent)
 const SPEAKER_SCHEMA = { type: 'object', additionalProperties: false, required: ['cast', 'lines'], properties: {
@@ -2497,7 +2516,7 @@ function readChapter(root, book, ch) {
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
       <label class="inline small" style="margin:0"><input type="checkbox" id="rd-loop" ${book.loop ? 'checked' : ''}> 🔁 Schleife</label>
     </div>
-    <p class="muted small" style="margin:0 0 8px">${gttsOn() ? '🔊 Erzähler + eigene Stimme pro Person (Google)' : '<a href="#talk/setup">🔊 Natürliche Stimmen einrichten</a> – Erzähler + eigene Stimme pro Person'}</p>
+    <p class="muted small" style="margin:0 0 8px">${gttsOn() ? '🔊 Erzähler + eigene Stimme pro Person (Google)' : '🗣 Erzähler + Personen mit Handy-Stimmen (kostenlos). Natürlicher klingt es mit <a href="#talk/setup">Google-Stimmen</a>.'}</p>
     ${sentRepSelect('rd-rep')}
     <div class="card reader" id="rd-text">${ch.sentences.map((s, i) => `${s.para && i ? '</p>' : ''}${s.para || !i ? '<p>' : ''}<span class="rs" data-s="${i}">${(s.words && s.words.length ? s.words : s.t.split(/\s+/).map(t => ({ t, de: '' }))).map((w, j) => `<span class="rw" data-w="${i}-${j}">${esc(w.t)}</span>`).join(' ')}</span> `).join('')}</p></div>
     <div id="rd-pop" class="rpop" hidden></div>
@@ -2586,7 +2605,7 @@ function readChapter(root, book, ch) {
     const token = { stop: false };
     readToken = token;
     listening = true;
-    if (gttsOn() && !ch.voiced && talkCfg.key) {
+    if (!ch.voiced && talkCfg.key) {
       btn.textContent = '🤖 Stimmen verteilen …';
       try { await tagSpeakers(book, ch); } catch (e) { toast('Personen nicht erkannt – alles mit Erzählerstimme. ' + e.message); ch.voiced = true; }
       if (token.stop) return;

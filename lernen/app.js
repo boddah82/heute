@@ -6238,7 +6238,13 @@ function talkSetup(root) {
       <input type="password" id="gk" placeholder="AIza…" value="${esc(talkCfg.gkey || '')}" autocomplete="off">
       <p class="muted small">Kosten: 1 Mio. Zeichen im Monat gratis (grob 500 Kapitel), danach 30 $ pro 1 Mio. Zeichen, also grob 5 Cent pro Kapitel (Preis von Google, Stand 22.12.2026). Einmal gehörte Sätze werden gespeichert und kosten beim Wiederholen nichts. Diesen Monat neu vertont: <b>${gttsChars().toLocaleString('de-DE')} Zeichen</b>. Alte Kapitel: Claude Haiku ordnet einmal zu, wer spricht (geschätzt unter 0,1 Cent).</p>
       <div class="row"><button class="btn primary grow" id="gsave">Speichern</button><button class="btn" id="gtest" ${talkCfg.gkey ? '' : 'disabled'}>▶ Probe</button>${talkCfg.gkey ? '<button class="btn danger" id="gdel">Löschen</button>' : ''}</div>
-    </div>`;
+    </div>
+    ${talkCfg.key || talkCfg.gkey ? `<div class="card stack" id="xfer">
+      <b>📱 Schlüssel aufs Handy übertragen</b>
+      <p class="small">Hier am Computer den QR-Code zeigen, mit der Handy-Kamera scannen, Link öffnen – fertig, nichts abtippen. Überträgt ${[talkCfg.key && 'den Claude-Schlüssel', talkCfg.gkey && 'den Google-Schlüssel'].filter(Boolean).join(' und ')}.</p>
+      <button class="btn primary" id="xfer-show">QR-Code zeigen</button>
+      <div id="xfer-qr" hidden></div>
+    </div>` : ''}`;
   $('#m', root).onchange = e => { settings.talkModel = e.target.value; saveSettings(); };
   $('#save', root).onclick = () => {
     talkCfg.key = $('#k', root).value.trim();
@@ -6252,6 +6258,18 @@ function talkSetup(root) {
   if ($('#del', root)) $('#del', root).onclick = () => { talkCfg.key = ''; saveTalkCfg(); route(); };
   $('#gsave', root).onclick = () => { talkCfg.gkey = $('#gk', root).value.trim(); saveTalkCfg(); toast(talkCfg.gkey ? 'Google-Schlüssel gespeichert' : 'Kein Google-Schlüssel'); talkSetup(root); };
   if ($('#gdel', root)) $('#gdel', root).onclick = () => { talkCfg.gkey = ''; saveTalkCfg(); talkSetup(root); };
+  if ($('#xfer-show', root)) $('#xfer-show', root).onclick = async e => {
+    const xb = e.target, box = $('#xfer-qr', root);
+    if (!box.hidden) { box.hidden = true; box.innerHTML = ''; xb.textContent = 'QR-Code zeigen'; return; }
+    const link = keyLink();
+    box.innerHTML = `<div class="qr" style="background:#fff;padding:12px;display:inline-block;border-radius:8px"></div>
+      <p class="muted small">Der Code enthält deine Schlüssel. Nicht abfotografieren oder weitergeben, danach wieder ausblenden. Am Handy im Browser öffnen, in dem du sonst lernst.</p>`;
+    box.hidden = false; xb.textContent = 'QR-Code ausblenden';
+    try {
+      await loadQR();
+      new QRCode($('.qr', box), { text: link, width: 280, height: 280, correctLevel: QRCode.CorrectLevel.L });
+    } catch (err) { $('.qr', box).textContent = 'QR-Code ging nicht (offline?). Später nochmal versuchen.'; }
+  };
   $('#gtest', root).onclick = async e => {
     const b = e.target; b.disabled = true; b.textContent = '…';
     try {
@@ -6330,6 +6348,37 @@ async function talkSend(t, text, hidden, note, img) {
   }
 }
 let talkHandsFree = false;
+// ---------- Schlüssel per QR-Code aufs Handy ----------
+// Die Schlüssel stehen nur im Teil nach „#“ – der wird nie an einen Server geschickt. QR-Code entsteht im Browser.
+function keyLink() {
+  const d = {};
+  if (talkCfg.key) d.a = talkCfg.key;
+  if (talkCfg.gkey) d.g = talkCfg.gkey;
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.href.split('#')[0] + '#setup/' + b64;
+}
+function loadQR() {
+  return new Promise((ok, fail) => {
+    if (window.QRCode) return ok();
+    const el = document.createElement('script');
+    el.src = 'vendor/qrcode.min.js'; el.onload = ok; el.onerror = fail;
+    document.head.appendChild(el);
+  });
+}
+views.setup = function (root, arg) {
+  // Schlüssel sofort aus Adresszeile und Verlauf entfernen
+  history.replaceState(null, '', location.href.split('#')[0] + '#home');
+  let d = null;
+  try { d = JSON.parse(decodeURIComponent(escape(atob((arg || '').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { /* unten */ }
+  if (!d || !(d.a || d.g)) { toast('Link unvollständig – nochmal scannen'); views.home(root); return; }
+  if (d.a) talkCfg.key = d.a;
+  if (d.g) talkCfg.gkey = d.g;
+  saveTalkCfg();
+  root.innerHTML = `<h1>✓ Eingerichtet</h1><div class="card stack">
+    <p>${d.a ? '✓ Claude-Schlüssel übernommen<br>' : ''}${d.g ? '✓ Google-Schlüssel übernommen (Stimmen fürs Vorlesen)' : ''}</p>
+    <a class="btn primary big" href="#home" style="display:block">Los geht's</a></div>`;
+};
+
 function renderTalkIfOpen() { if (location.hash.startsWith('#talk')) views.talk($('#view')); }
 let talkNote = null; // „einfacher“ / „schwieriger“ – wird an die nächste Nachricht gehängt
 let talkPendingImg = null; // Foto, das mit der nächsten Nachricht mitgeht (Daten-URL)

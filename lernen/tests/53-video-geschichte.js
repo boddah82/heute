@@ -55,6 +55,13 @@ const URL = 'http://localhost:8765/';
   await p.goto(URL + '#read/' + bk.id + '~1~cards'); await p.waitForTimeout(300);
   console.log('Wörter-Runde startet:', await p.evaluate(() => document.body.innerText.includes('Nochmal')) );
   console.log('Lesen-Liste zeigt ✓:', await (async () => { await p.goto(URL + '#read'); return (await p.textContent('#vd-card')).includes('schon angelegt'); })());
+  // Ein-Tipp-Link: Text kommt in der Adresse mit, Aufbereitung startet sofort, Adresse wird bereinigt
+  const link = require('child_process').execFileSync('node', ['tools/video-link.js', 'abcdefghijk', require('path').join(__dirname, 'video-text-beispiel.txt')]).toString().trim();
+  const n0 = reqs.length;
+  await p.goto(URL + link.split('/lernen/')[1]);
+  await p.waitForFunction(() => state.books.some(x => x.video === 'abcdefghijk'), null, { timeout: 5000 });
+  await p.waitForTimeout(300);
+  console.log('Link: ein Aufruf an Claude:', reqs.length === n0 + 1, '| Text angekommen (Umlaute ok):', reqs[n0].messages[0].content.includes('perché è così'), '| Text aus Adresse weg:', !p.url().includes('vtext'), '| landet im Text:', p.url().endsWith('~1'));
   console.log('errors:', errs.length ? errs : 'keine');
   await b.close();
 })();

@@ -2419,11 +2419,31 @@ Leave correct cards out entirely. "i" = the number of the card in the list.`,
 // Der Text kommt NICHT ins Repo (fremde Rechte): Nutzer fügt ihn selbst ein, er bleibt im Browser.
 // Daraus wird ein normales Buch (state.books) mit book.video und genau einem Kapitel – Lesen, Karten,
 // Nacherzählen und 4-3-2 laufen dann wie bei den eigenen Geschichten. Keine weiteren Kapitel.
-const VIDEO_STORIES = [
-  { id: 'IP4JLCBKnlg', lang: 'it', title: 'Luigi e il signor Mario', channel: 'Epic Italian Journey', level: 'A1–A2', min: 7,
-    about: 'Luigi (19) hilft im Altersheim und freundet sich mit dem einsamen Mario an. Langsam gesprochen, mit Bildern.',
-    parts: [{ l: 'Mit ital. Untertiteln', s: 0 }, { l: 'Mit Übersetzung', s: 166 }, { l: 'Ohne Untertitel', s: 291 }] },
-];
+// Seit 24.12.2026 (Ricky: „jedes Mal etwas tun kann nicht die Lösung sein“): fertig aufbereitete Geschichten in
+// data/videos.js (VIDEO_PACKS, gebaut mit tools/video-pack.js). Text, Übersetzung, Wörter, Fragen sind mit AES-GCM
+// verschlüsselt; den Schlüssel bekommt die App einmal per Link #vkey/<Schlüssel> (oder im QR-Code unter #talk/setup).
+// Mit Schlüssel: ein Tipp → entschlüsseln → Buch anlegen, ohne Claude, ohne Kosten. Ohne Schlüssel: Text selbst einfügen.
+const VIDEO_STORIES = typeof VIDEO_PACKS !== 'undefined' ? VIDEO_PACKS : [];
+const b64bytes = s => Uint8Array.from(atob((s || '').replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function openVideoPack(pack) {
+  const key = await crypto.subtle.importKey('raw', b64bytes(talkCfg.vkey), 'AES-GCM', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64bytes(pack.iv) }, key, b64bytes(pack.ct));
+  const d = JSON.parse(new TextDecoder().decode(plain));
+  const old = books().find(b => b.video === pack.id);
+  if (old) return old;
+  const book = { id: 'b' + uid(), ts: Date.now(), video: pack.id, title: pack.title, theme: 'video', themeLabel: '🎬 Video' + (pack.channel ? ' · ' + pack.channel : ''), len: 0, chapters: [] };
+  mergeCast(book, d.cast);
+  book.chapters.push({ n: 1, title: d.title || pack.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now(), voiced: true });
+  books().push(book);
+  persist();
+  return book;
+}
+views.vkey = function (root, arg) {
+  history.replaceState(null, '', location.href.split('#')[0] + '#read');
+  if (/^[\w-]{43}$/.test(arg || '')) { talkCfg.vkey = arg; saveTalkCfg(); toast('✓ Video-Geschichten freigeschaltet'); }
+  else toast('Link unvollständig');
+  views.read(root);
+};
 function ytId(v) {
   v = (v || '').trim();
   if (/^[\w-]{11}$/.test(v)) return v;
@@ -2449,8 +2469,9 @@ document.addEventListener('click', e => {
 function videoCard() {
   const list = VIDEO_STORIES.filter(x => x.lang === settings.lang);
   const have = v => books().find(b => b.video === v);
-  return `<div class="card" id="vd-card"><b>🎬 Geschichte mit Video</b> <span class="muted small">(Test)</span>
-    <p class="muted small">Video ansehen, Text dazu lesen, Wörter lernen, nacherzählen.</p>
+  const ready = !!talkCfg.vkey;
+  return `<div class="card" id="vd-card"><b>🎬 Geschichten mit Video</b>
+    <p class="muted small">Video ansehen, Text dazu lesen, Wörter lernen, nacherzählen.${ready ? ' Fertig vorbereitet, ein Tipp genügt, kostenlos.' : ''}</p>
     ${list.map(x => { const b = have(x.id); return `<a class="card step" href="${b ? '#read/' + b.id : '#read/video~' + x.id}"><div class="num">🎬</div>
       <div class="grow"><b>${esc(x.title)}</b><div class="meta">${esc(x.level)} · ${x.min} Min. · ${esc(x.about)}${b ? ' · ✓ schon angelegt' : ''}</div></div><div>›</div></a>`; }).join('')}
     <label for="vd-link">Anderes Video: YouTube-Link</label>
@@ -2478,6 +2499,12 @@ function videoSetup(root, v, auto) {
   const old = books().find(b => b.video === v);
   if (old) { location.hash = '#read/' + old.id; return; }
   const meta = VIDEO_STORIES.find(x => x.id === v) || { title: '', channel: '' };
+  if (meta.ct && talkCfg.vkey && !auto) {
+    root.innerHTML = `<h1>🎬 ${esc(meta.title)}</h1><p class="muted">Wird geöffnet …</p>`;
+    openVideoPack(meta).then(book => { if (location.hash === '#read/video~' + v) location.hash = `#read/${book.id}~1`; })
+      .catch(() => { toast('Schlüssel passt nicht – Text selbst einfügen'); videoSetup(root, v, true); });
+    return;
+  }
   const draft = load('sl.videotext.' + v, '');
   root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a></div>
     <h1>🎬 ${esc(meta.title || 'Geschichte mit Video')}</h1>
@@ -6606,6 +6633,7 @@ function keyLink() {
   const d = {};
   if (talkCfg.key) d.a = talkCfg.key;
   if (talkCfg.gkey) d.g = talkCfg.gkey;
+  if (talkCfg.vkey) d.v = talkCfg.vkey;
   const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return location.href.split('#')[0] + '#setup/' + b64;
 }
@@ -6622,12 +6650,13 @@ views.setup = function (root, arg) {
   history.replaceState(null, '', location.href.split('#')[0] + '#home');
   let d = null;
   try { d = JSON.parse(decodeURIComponent(escape(atob((arg || '').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { /* unten */ }
-  if (!d || !(d.a || d.g)) { toast('Link unvollständig – nochmal scannen'); views.home(root); return; }
+  if (!d || !(d.a || d.g || d.v)) { toast('Link unvollständig – nochmal scannen'); views.home(root); return; }
   if (d.a) talkCfg.key = d.a;
   if (d.g) talkCfg.gkey = d.g;
+  if (d.v) talkCfg.vkey = d.v;
   saveTalkCfg();
   root.innerHTML = `<h1>✓ Eingerichtet</h1><div class="card stack">
-    <p>${d.a ? '✓ Claude-Schlüssel übernommen<br>' : ''}${d.g ? '✓ Google-Schlüssel übernommen (Stimmen fürs Vorlesen)' : ''}</p>
+    <p>${d.a ? '✓ Claude-Schlüssel übernommen<br>' : ''}${d.g ? '✓ Google-Schlüssel übernommen (Stimmen fürs Vorlesen)<br>' : ''}${d.v ? '✓ Video-Geschichten freigeschaltet' : ''}</p>
     <a class="btn primary big" href="#home" style="display:block">Los geht's</a></div>`;
 };
 

@@ -1201,9 +1201,9 @@ function pathNextLink(book, ch) {
 }
 function storyDoneCard(st) {
   return `<div class="card" id="story-done" style="margin-top:10px;text-align:center"><div style="font-size:40px">🏆</div><b>Geschichte geschafft!</b>
-    <p class="small" style="margin:4px 0 8px">„${esc(st.book.title || 'Geschichte')}“ – alle ${st.goal} Kapitel gelesen, erzählt und geübt.</p>
+    <p class="small" style="margin:4px 0 8px">„${esc(st.book.title || 'Geschichte')}“ – ${st.goal > 1 ? `alle ${st.goal} Kapitel` : 'alles'} gelesen, erzählt und geübt.</p>
     <a class="btn primary big" href="#read" style="display:block">➕ Neue Geschichte beginnen</a>
-    <button class="btn small" data-sequel="${st.book.id}" style="margin-top:8px">Fortsetzung mit denselben Personen (${STORY_GOAL} neue Kapitel)</button></div>`;
+    ${st.book.video ? '' : `<button class="btn small" data-sequel="${st.book.id}" style="margin-top:8px">Fortsetzung mit denselben Personen (${STORY_GOAL} neue Kapitel)</button>`}</div>`;
 }
 // Fortsetzung: Ziel um STORY_GOAL Kapitel erhöhen (Knopf in storyDoneCard, überall per Delegation)
 document.addEventListener('click', e => {
@@ -2273,12 +2273,14 @@ function goodChapter(d) { return !!d && Array.isArray(d.sentences) && d.sentence
 let readBusy = null;
 views.read = function (root, arg) {
   const [id, n, mode] = (arg || '').split('~');
+  if (id === 'video') { videoSetup(root, n); return; }
   const book = id && books().find(b => b.id === id);
   // Wegweiser: nächstes Kapitel schreiben lassen (nur wenn kein ungelesenes da ist)
   if (book && n === 'new') {
     history.replaceState(null, '', '#read/' + book.id);
     const open = book.chapters.find(c => !c.readTs);
     if (open) location.hash = `#read/${book.id}~${open.n}`;
+    else if (book.video) location.hash = `#read/${book.id}~${book.chapters.length}`;
     else if (readBusy) readBook(root, book);
     else nextChapter(root, book);
     return;
@@ -2296,6 +2298,7 @@ views.read = function (root, arg) {
     ${talkCfg.key && nCheck ? `<div class="card" id="rd-check"><b>🔍 Karten aus Geschichten prüfen</b>
       <p class="muted small">Manche Wortkarten aus Geschichten sind ungenau übersetzt (z. B. „sai“ = „weiß“ statt „du weißt“). Claude Haiku prüft deine ${nCheck} Karten mit ihrem Satz und korrigiert nur, was falsch ist. Dein Lernstand bleibt. Geschätzt unter 1 Cent.${load('sl.cardcheck.' + settings.lang, null) ? ` Zuletzt geprüft: ${new Date(load('sl.cardcheck.' + settings.lang, null).ts).toLocaleDateString('de-DE')}.` : ''}</p>
       <button class="btn" id="rd-check-go" ${cardCheckBusy ? 'disabled' : ''}>${cardCheckBusy ? '🤖 Claude prüft …' : '🔍 Jetzt prüfen'}</button><div id="rd-check-out"></div></div>` : ''}
+    ${videoCard()}
     <div class="card">
       <b>Neue Geschichte</b>
       ${talkCfg.key ? `
@@ -2307,6 +2310,11 @@ views.read = function (root, arg) {
       <p class="muted small">Pro Kapitel grob 10–20 Cent (Schätzung), danach beliebig oft lesen und hören.</p>`
       : '<p class="small">Dafür brauchst du einen <a href="#talk/setup">Claude-Schlüssel</a>.</p>'}
     </div>`;
+  if ($('#vd-link-go', root)) $('#vd-link-go', root).onclick = () => {
+    const v = ytId($('#vd-link', root).value);
+    if (!v) { toast('Das ist kein YouTube-Link'); return; }
+    location.hash = '#read/video~' + v;
+  };
   if (!talkCfg.key) return;
   if ($('#rd-check-go', root)) $('#rd-check-go', root).onclick = () => runCardCheck(root);
   const store = () => save('sl.read', opts);
@@ -2405,14 +2413,115 @@ Leave correct cards out entirely. "i" = the number of the card in the list.`,
     if (location.hash === '#read') views.read(root);
   }
 }
+// ---------- 🎬 Geschichten mit Video (Test, Idee von Ricky 24.12.2026) ----------
+// Ein YouTube-Video ansehen, seinen Text in der App lesen, Wörter/Sätze lernen, nacherzählen.
+// Der Text kommt NICHT ins Repo (fremde Rechte): Nutzer fügt ihn selbst ein, er bleibt im Browser.
+// Daraus wird ein normales Buch (state.books) mit book.video und genau einem Kapitel – Lesen, Karten,
+// Nacherzählen und 4-3-2 laufen dann wie bei den eigenen Geschichten. Keine weiteren Kapitel.
+const VIDEO_STORIES = [
+  { id: 'IP4JLCBKnlg', lang: 'it', title: 'Luigi e il signor Mario', channel: 'Epic Italian Journey', level: 'A1–A2', min: 7,
+    about: 'Luigi (19) hilft im Altersheim und freundet sich mit dem einsamen Mario an. Langsam gesprochen, mit Bildern.',
+    parts: [{ l: 'Mit ital. Untertiteln', s: 0 }, { l: 'Mit Übersetzung', s: 166 }, { l: 'Ohne Untertitel', s: 291 }] },
+];
+function ytId(v) {
+  v = (v || '').trim();
+  if (/^[\w-]{11}$/.test(v)) return v;
+  const m = v.match(/(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live)\/)([\w-]{11})/);
+  return m ? m[1] : '';
+}
+function ytBox(book, small) {
+  const v = book.video, meta = VIDEO_STORIES.find(x => x.id === v) || {};
+  return `<div class="card" id="vd-box"${small ? ' style="padding:8px"' : ''}>
+    <div class="yt"><iframe id="vd-frame" src="https://www.youtube-nocookie.com/embed/${v}?rel=0&playsinline=1" title="Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>
+    ${(meta.parts || []).length ? `<div class="chips" style="margin:6px 0 0">${meta.parts.map(x => `<button class="chip" data-yt="${x.s}">▶ ${esc(x.l)}</button>`).join('')}</div>` : ''}
+    <p class="muted small" style="margin:6px 0 0">Spielt das Video hier nicht? <a href="https://www.youtube.com/watch?v=${v}" target="_blank" rel="noopener">Auf YouTube öffnen</a></p>
+  </div>`;
+}
+// Sprungknöpfe im Video (Teil mit Untertiteln / Übersetzung / ohne)
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-yt]');
+  const f = b && document.getElementById('vd-frame');
+  if (!f) return;
+  const v = f.src.match(/embed\/([\w-]{11})/)[1];
+  f.src = `https://www.youtube-nocookie.com/embed/${v}?rel=0&playsinline=1&autoplay=1&start=${Number(b.dataset.yt) || 0}`;
+});
+function videoCard() {
+  const list = VIDEO_STORIES.filter(x => x.lang === settings.lang);
+  const have = v => books().find(b => b.video === v);
+  return `<div class="card" id="vd-card"><b>🎬 Geschichte mit Video</b> <span class="muted small">(Test)</span>
+    <p class="muted small">Video ansehen, Text dazu lesen, Wörter lernen, nacherzählen.</p>
+    ${list.map(x => { const b = have(x.id); return `<a class="card step" href="${b ? '#read/' + b.id : '#read/video~' + x.id}"><div class="num">🎬</div>
+      <div class="grow"><b>${esc(x.title)}</b><div class="meta">${esc(x.level)} · ${x.min} Min. · ${esc(x.about)}${b ? ' · ✓ schon angelegt' : ''}</div></div><div>›</div></a>`; }).join('')}
+    <label for="vd-link">Anderes Video: YouTube-Link</label>
+    <div class="row"><input type="text" id="vd-link" class="grow" placeholder="https://youtu.be/…"><button class="btn" id="vd-link-go">Weiter</button></div>
+  </div>`;
+}
+let videoBusy = false;
+function videoSetup(root, v) {
+  v = ytId(v);
+  if (!v) { location.hash = '#read'; return; }
+  const old = books().find(b => b.video === v);
+  if (old) { location.hash = '#read/' + old.id; return; }
+  const meta = VIDEO_STORIES.find(x => x.id === v) || { title: '', channel: '' };
+  const draft = load('sl.videotext.' + v, '');
+  root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a></div>
+    <h1>🎬 ${esc(meta.title || 'Geschichte mit Video')}</h1>
+    ${ytBox({ video: v })}
+    <div class="card"><b>1. Video einmal ansehen</b>
+      <p class="muted small">Erst nur zuschauen und die Bilder genießen. Alles verstehen musst du nicht.</p></div>
+    <div class="card"><b>2. Text des Videos einfügen</b>
+      <p class="muted small">So kommst du an den Text: auf YouTube unter dem Video „…mehr“ → „Transkript anzeigen“, alles markieren und kopieren (am Computer am einfachsten). Zeitangaben, Wiederholungen und englische Teile räumt Claude auf. Der Text bleibt nur auf deinem Gerät.</p>
+      <textarea id="vd-text" rows="7" placeholder="Text hier einfügen …">${esc(draft)}</textarea>
+      ${talkCfg.key ? `<button class="btn primary big" id="vd-go" style="margin-top:10px" ${videoBusy ? 'disabled' : ''}>${videoBusy ? '🤖 Claude bereitet den Text vor …' : '📖 Daraus Lesetext + Karten machen'}</button>
+      <p class="muted small">Claude teilt den Text in Sätze, übersetzt Satz und Wörter und macht 3 Fragen. Einmalig grob 10–20 Cent (Schätzung), danach kostenlos.</p>`
+      : '<p class="small">Dafür brauchst du einen <a href="#talk/setup">Claude-Schlüssel</a>.</p>'}
+    </div>`;
+  $('#vd-text', root).oninput = e => save('sl.videotext.' + v, e.target.value);
+  if (!$('#vd-go', root)) return;
+  $('#vd-go', root).onclick = async () => {
+    const text = $('#vd-text', root).value.trim();
+    if (text.split(/\s+/).length < 20) { toast('Bitte den Text des Videos einfügen'); return; }
+    videoBusy = true; videoSetup(root, v);
+    try {
+      const { book, cost } = await importVideoText(v, text, meta);
+      videoBusy = false;
+      localStorage.removeItem('sl.videotext.' + v);
+      toast(`Text fertig (≈ $${cost.toFixed(2)})`);
+      if (location.hash === '#read/video~' + v) location.hash = `#read/${book.id}~1`;
+    } catch (e) { videoBusy = false; toast(e.message); if (location.hash === '#read/video~' + v) videoSetup(root, v); }
+  };
+}
+async function importVideoText(v, text, meta) {
+  const lang = settings.lang === 'it' ? 'Italian' : 'English';
+  let r, cost = 0;
+  for (let k = 0; k < 2; k++) {
+    r = await callClaude(
+      `You prepare the text of a YouTube story video for a German-speaking beginner learning ${lang}. The learner pasted the video's transcript (often automatic captions: timestamps, no punctuation, small recognition errors; learner videos often tell the same story 2–3 times and have an English intro or outro).
+Make ONE clean reading text of the story: keep exactly one telling of the story, drop timestamps, the repetitions and anything that is not part of the story (intro, "subscribe", vocabulary lists, English parts). Add punctuation and capital letters, put direct speech in ${settings.lang === 'it' ? '«…»' : '“…”'} quotes, fix only obvious recognition errors. Do NOT rewrite, simplify or add content – the text must match what is said in the video, so the learner can follow along. Write numbers as words.
+Return: "book" = short title of the story in ${lang}; "title" = the same title; "sentences" = the text sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "sp" = name of the character whose words are spoken aloud in this sentence ("" if none), "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happens incl. character names; "cast" = every character who speaks, "name" exactly as in "sp", "g" = gender m/f; "bible" = empty string; "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
+      [{ role: 'user', content: text.slice(0, 20000) }], READ_SCHEMA, 16000);
+    cost += r.cost;
+    if (goodChapter(r.data)) break;
+  }
+  if (!goodChapter(r.data)) throw new Error('Claude hat keinen Text geliefert – nichts gespeichert. Bitte nochmal versuchen.');
+  const d = r.data;
+  d.sentences = d.sentences.filter(x => x && x.t && x.t.trim());
+  const book = { id: 'b' + uid(), ts: Date.now(), video: v, title: meta.title || d.book, theme: 'video', themeLabel: '🎬 Video' + (meta.channel ? ' · ' + meta.channel : ''), len: 0, chapters: [] };
+  mergeCast(book, d.cast);
+  book.chapters.push({ n: 1, title: meta.title || d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now(), voiced: true });
+  books().push(book);
+  persist();
+  return { book, cost };
+}
 function readBook(root, book) {
   save('sl.readcur', book.id);
   root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a><a href="#read" id="rd-newstory">➕ Neue Geschichte</a></div>
-    <h1>📖 ${esc(book.title)}</h1>
+    <h1>${book.video ? '🎬' : '📖'} ${esc(book.title)}</h1>
     <p class="muted small">${esc(book.themeLabel)}</p>
     ${(() => { const st = storyState(book); return `<div class="card" id="rd-goal"><div class="row between"><b>🏁 ${st.finished ? 'Geschichte geschafft' : `Kapitel ${st.n} von ${st.goal}`}</b><span class="muted small">${st.pct} %</span></div>
       <div class="chips" style="margin:6px 0">${chapterDots(st)}</div><div class="progress"><div style="width:${st.pct}%"></div></div>
       ${st.finished ? storyDoneCard(st) : st.next ? `<a class="btn primary" id="rd-goal-go" href="${st.next.href}" style="display:block;margin-top:8px;text-align:center">▶ Weiter: ${st.next.icon} ${esc(st.next.title)}</a>` : ''}</div>`; })()}
+    ${book.video ? ytBox(book) : ''}
     ${book.chapters.map(c => `<a class="card step ${c.readTs ? 'done' : ''}" href="#read/${book.id}~${c.n}"><div class="num">${c.readTs ? '✓' : c.n}</div>
       <div class="grow"><b>${esc(c.title)}</b><div class="meta">${c.sentences.length} Sätze${c.score !== undefined ? ` · Fragen ${c.score}/${c.questions.length}` : ''}${(() => { const w = textStats(chapterSrc(book, c)).w; return w.total ? ` · Wörter ${w.sure}/${w.total} sitzen` : ''; })()}${(c.lookups || []).length ? ` · ${c.lookups.length} nachgeschlagen` : ''}</div></div><div>›</div></a>`).join('')}
     ${talkCfg.key && book.chapters.length < bookGoal(book) ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>${readBusy === book.id ? '🤖 Claude schreibt …' : `✍️ ${book.chapters.length + 1 === bookGoal(book) ? 'Letztes ' : ''}Kapitel ${book.chapters.length + 1} von ${bookGoal(book)} schreiben`}</button>` : ''}
@@ -2606,7 +2715,8 @@ function readChapter(root, book, ch) {
   save('sl.readcur', book.id);
   root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#read" id="rd-all">📚 Alle Geschichten</a></div>
     <h1 style="margin-bottom:4px">${esc(ch.title)}</h1>
-    <p class="muted small">Kapitel ${ch.n} von ${bookGoal(book)}${ch.n === bookGoal(book) ? ' (Finale)' : ''} · Wort antippen für die Bedeutung</p>
+    <p class="muted small">${book.video ? 'Text zum Video' : `Kapitel ${ch.n} von ${bookGoal(book)}${ch.n === bookGoal(book) ? ' (Finale)' : ''}`} · Wort antippen für die Bedeutung</p>
+    ${book.video ? ytBox(book, true) : ''}
     <div class="row" style="margin-bottom:8px">
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
       <label class="inline small" style="margin:0"><input type="checkbox" id="rd-loop" ${book.loop ? 'checked' : ''}> 🔁 Schleife</label>

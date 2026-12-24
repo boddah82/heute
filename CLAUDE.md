@@ -78,7 +78,10 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - 24.12.2026: 🔊 Google-Stimme auch für Wörter und Sätze (Italienisch + Englisch, überall wo `speak()` die Lernsprache spricht, auch Auto-Modus): feste Stimme wie der Erzähler (Charon), Ton gespeichert, Wiederholen kostenlos. Deutsch bleibt Handy-Stimme. Ohne Schlüssel, bei Fehler oder Antwort > 2,5 s: Handy-Stimme (Ton lädt weiter, nächstes Mal Google). Neue `stopSpeech()` stoppt beides.
 - 24.12.2026: 🏁 Geschichte als Challenge statt „Deine Lernzeit heute“: kein Tagesziel im Wegweiser, sondern „Kapitel 2 von 5“, vier Schritte pro Kapitel (Lesen → Nacherzählen → Üben → 4-3-2), Merker am Kapitel. Neue Geschichten haben 5 Kapitel mit richtigem Ende (Claude schreibt das Finale), danach 🏆 + neue Geschichte oder Fortsetzung. Nacherzählen: Ziel 3 kurze Sätze (≈ 15 Wörter), dann „Geschafft“, Rest Bonus. Keine Mehrkosten.
 
+- 24.12.2026: 🎬 Geschichte mit Video (Test, unter 📖 Lesen): YouTube-Video in der App ansehen (youtube-nocookie, Sprungknöpfe zu den Video-Teilen), Text des Videos selbst einfügen (Transkript, bleibt nur im Browser, nicht im Repo), Claude macht daraus einen Lesetext mit Sätzen, Wörtern, 3 Fragen (geschätzt einmalig 10–20 Cent). Wird ein normales Buch mit `book.video` und genau 1 Kapitel: Lesen, Karten, Nacherzählen, 4-3-2 wie gewohnt, kein „Kapitel schreiben“. Vorschlag: „Luigi e il signor Mario“ (Epic Italian Journey, A1–A2, 7 Min.), Liste `VIDEO_STORIES` in app.js; eigener YouTube-Link geht auch.
+
 ## 7. Offene Punkte
+- 🎬 Video-Geschichte (Test 53) nur simuliert: Einbetten des Videos am Handy, Transkript kopieren am Handy und Qualität der Claude-Aufbereitung unbestätigt. Wortschatz-Passung wird erst nach dem Anlegen angezeigt (Wörter x/y sitzen). Ricky entscheidet nach dem Test, ob weitere Videos dazukommen.
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
 - Gespräche: Italienisch nicht von Muttersprachler geprüft.
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.
@@ -97,7 +100,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Rhetorik-Ideen (nicht gebaut): Einwand-Rollenspiel, Ausdruck-Karteikarten, Sync, Kamera in Stufe „Frei“, Shorts aus langem Skript.
 - Google-Stimme für Wörter/Sätze (Test 52) nur simuliert; Ladezeit am Handy, Bluetooth im Auto-Modus und Klang einzelner Wörter unbestätigt.
 - Schlüssel-QR (Test 51) nur simuliert: Code im Test mit QR-Leser gelesen, echter Handy-Scan unbestätigt.
-- Challenge (24.12.) nur simuliert getestet (Test 53); ob die Finale-Anweisung echte gute Enden liefert, unbestätigt. Minutenbalken + 🔥-Serie auf der Startseite sind noch tagesbezogen (nicht angefasst).
+- Challenge (24.12.) nur simuliert getestet (Test 54); ob die Finale-Anweisung echte gute Enden liefert, unbestätigt. Minutenbalken + 🔥-Serie auf der Startseite sind noch tagesbezogen (nicht angefasst).
 - Rhetorik-Skripte: Apps Script bereitgestellt (28.11.2026), am Chromebook verbunden. Handy per „📱 Aufs Handy übertragen“ (QR-Code) – echter Scan noch nicht bestätigt.
 
 ## 8. Wo steht was?

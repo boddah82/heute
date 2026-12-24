@@ -100,7 +100,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Rhetorik-Ideen (nicht gebaut): Einwand-Rollenspiel, Ausdruck-Karteikarten, Sync, Kamera in Stufe „Frei“, Shorts aus langem Skript.
 - Google-Stimme für Wörter/Sätze (Test 52) nur simuliert; Ladezeit am Handy, Bluetooth im Auto-Modus und Klang einzelner Wörter unbestätigt.
 - Schlüssel-QR (Test 51) nur simuliert: Code im Test mit QR-Leser gelesen, echter Handy-Scan unbestätigt.
-- Challenge (24.12.) nur simuliert getestet (Test 54); ob die Finale-Anweisung echte gute Enden liefert, unbestätigt. Minutenbalken + 🔥-Serie auf der Startseite sind noch tagesbezogen (nicht angefasst).
+- Challenge (24.12.) nur simuliert getestet (Test 54); ob die Finale-Anweisung echte gute Enden liefert, unbestätigt. Minutenbalken + 🔥-Serie seit 24.12. von der Startseite genommen (Daten bleiben, unter ⭐ Abzeichen steht die Serie noch).
 - Rhetorik-Skripte: Apps Script bereitgestellt (28.11.2026), am Chromebook verbunden. Handy per „📱 Aufs Handy übertragen“ (QR-Code) – echter Scan noch nicht bestätigt.
 
 ## 8. Wo steht was?

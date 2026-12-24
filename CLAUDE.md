@@ -75,6 +75,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - 23.12.2026: Kapitel schreiben wie echte Geschichten: Szenen statt Zusammenfassung, etwa die Hälfte wörtliche Rede, Personen klingen verschieden, kleines Problem pro Kapitel, klarer Haken am Ende, Alltagssprache. Nur Anweisung an Claude geändert, keine Mehrkosten; Qualität an echten Kapiteln unbestätigt. Nachgeschärft (PR #87): Einstieg mitten in der Szene, keine Vorstell-Absätze, höchstens 3 Erzählsätze am Stück, „sagt X“ nur wenn nötig.
 - 23.12.2026: 📱 Schlüssel per QR-Code aufs Handy: unter Reden → ⚙️ (`#talk/setup`) Karte „Schlüssel aufs Handy übertragen“, QR-Code entsteht im Browser (`vendor/qrcode.min.js`, aus der Rhetorik-App), Link `#setup/…` übernimmt Claude- und Google-Schlüssel und löscht sich sofort aus der Adresse. Kostenlos.
 - 22.12.2026: Wortkarten aus Geschichten: Claude gibt Verben jetzt mit Person an („sai“ = „du weißt“, vorher oft nur „weiß“); hat ein Wort in einer späteren Geschichte eine andere Bedeutung, kommt sie mit „ / “ auf die Karte (höchstens 3); Knopf „🔍 Karten aus Geschichten prüfen“ unter 📖 Lesen: Claude Haiku prüft alte eigene Karten mit ihrem Satz und korrigiert nur Falsches, Lernstand bleibt (geschätzt unter 1 Cent).
+- 24.12.2026: 🔊 Google-Stimme auch für Wörter und Sätze (Italienisch + Englisch, überall wo `speak()` die Lernsprache spricht, auch Auto-Modus): feste Stimme wie der Erzähler (Charon), Ton gespeichert, Wiederholen kostenlos. Deutsch bleibt Handy-Stimme. Ohne Schlüssel, bei Fehler oder Antwort > 2,5 s: Handy-Stimme (Ton lädt weiter, nächstes Mal Google). Neue `stopSpeech()` stoppt beides.
 
 ## 7. Offene Punkte
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
@@ -93,6 +94,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Auto-Modus nur simuliert getestet (Test 34); Erkennung bei Fahrgeräusch/Bluetooth unbekannt. „Verstehen“-Karten (`r:`) seit #58 dabei.
 - Weitere Ideen aus dem Video (nicht gebaut): Vorlage-Insel „Kennenlernen“ als Frage-Antwort-Paare, Zähler „sichere Sätze“.
 - Rhetorik-Ideen (nicht gebaut): Einwand-Rollenspiel, Ausdruck-Karteikarten, Sync, Kamera in Stufe „Frei“, Shorts aus langem Skript.
+- Google-Stimme für Wörter/Sätze (Test 52) nur simuliert; Ladezeit am Handy, Bluetooth im Auto-Modus und Klang einzelner Wörter unbestätigt.
 - Schlüssel-QR (Test 51) nur simuliert: Code im Test mit QR-Leser gelesen, echter Handy-Scan unbestätigt.
 - Rhetorik-Skripte: Apps Script bereitgestellt (28.11.2026), am Chromebook verbunden. Handy per „📱 Aufs Handy übertragen“ (QR-Code) – echter Scan noch nicht bestätigt.
 

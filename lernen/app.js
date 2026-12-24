@@ -446,11 +446,50 @@ function pickVoice(lang) {
   return voices.find(v => v.lang.toLowerCase().replace('_', '-') === code) || voicesFor(lang)[0] || null;
 }
 let currentUtterance = null; // Referenz halten, sonst feuert onend in Chrome manchmal nicht
+// Jedes Vorlesen stoppen (Handy-Stimme und Google-Ton)
+let speakSeq = 0;
+function stopSpeech() { speakSeq++; if (window.speechSynthesis) speechSynthesis.cancel(); gttsStop(); }
 function speak(text, opts = {}) {
-  if (!window.speechSynthesis) { opts.onend && opts.onend(); return; }
-  speechSynthesis.cancel();
+  stopSpeech();
   // Klammerzusätze nicht vorlesen, „a / b“ als kurze Pause statt „Schrägstrich“
-  const u = new SpeechSynthesisUtterance(text.replace(/\(.*?\)/g, '').replace(/\s*\/\s*/g, ', ').trim());
+  const clean = text.replace(/\(.*?\)/g, '').replace(/\s*\/\s*/g, ', ').trim();
+  // Rückmeldung 24.12.2026: Wörter und Sätze der Lernsprache mit Google-Stimme, wenn ein Schlüssel da ist
+  if (gttsOn() && clean && opts.lang !== 'de' && !opts.voice && !opts.pitch) { speakGoogle(clean, opts, speakSeq); return; }
+  speakDevice(clean, opts);
+}
+// Google-Ton abspielen; bei Fehler, ohne Netz (und nicht gespeichert) oder zu langsam: Handy-Stimme
+const GTTS_WAIT_MS = 2500;
+let gttsWarned = false;
+// Eine feste Stimme für Wörter und Sätze (dieselbe wie der Erzähler der Geschichten)
+async function gttsWordVoice() { const vs = await gttsVoices(); return vs.m.find(n => /Charon/.test(n)) || vs.m[0]; }
+async function speakGoogle(text, opts, seq) {
+  let finished = false;
+  const done = () => { if (!finished) { finished = true; opts.onend && opts.onend(); } };
+  const fallback = msg => {
+    if (seq !== speakSeq) return done();
+    if (msg && !gttsWarned) { gttsWarned = true; toast(msg + ' – ich nehme die Handy-Stimme.'); }
+    speakDevice(text, opts);
+  };
+  let url;
+  try {
+    url = await Promise.race([gttsWordVoice().then(v => gttsClip(text, v)), wait(GTTS_WAIT_MS).then(() => null)]);
+  } catch (e) { return fallback(e.message); }
+  if (!url) return fallback(''); // zu langsam: diesmal Handy-Stimme, der Ton lädt im Hintergrund weiter und ist beim nächsten Mal da
+  if (seq !== speakSeq) return done();
+  const a = new Audio(url);
+  gttsAudio = a;
+  a.playbackRate = opts.rate || settings.rate || 1;
+  let started = false;
+  a.onplaying = () => { if (!started) { started = true; opts.onstart && opts.onstart(); } };
+  a.onended = a.onpause = done; // pause = gestoppt (stopSpeech)
+  a.onerror = () => { if (gttsAudio === a) gttsAudio = null; if (!started) fallback(''); else done(); };
+  a.play().catch(() => { if (!started && !finished) { a.onerror = a.onpause = null; if (gttsAudio === a) gttsAudio = null; fallback(''); } });
+  setTimeout(done, 8000 + text.length * 150); // Sicherheitsnetz wie bei der Handy-Stimme
+}
+function speakDevice(text, opts = {}) {
+  if (!window.speechSynthesis || !text) { opts.onend && opts.onend(); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
   if (opts.lang === 'de') {
     u.lang = 'de-DE';
     const v = voicesFor('de')[0];
@@ -552,7 +591,7 @@ function micToggle(btn, idleLabel, onText, onLive, lang) {
   btn.onclick = async () => {
     if (activeDictation && activeDictation.btn === btn) { activeDictation.stop(); return; }
     cancelDictation();
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    stopSpeech();
     const d = dictation(onLive, lang);
     d.btn = btn;
     activeDictation = d;
@@ -1006,7 +1045,7 @@ function recallSession(root, ids, cfg) {
       revealed = false;
       said = '';
       cancelDictation();
-      if (window.speechSynthesis) speechSynthesis.cancel();
+      stopSpeech();
       $('#answer', root).hidden = true;
       $('#post', root).hidden = true;
       $('#pre', root).hidden = false;
@@ -2456,7 +2495,7 @@ function gttsPlay(url, token) {
     const a = new Audio(url);
     gttsAudio = a;
     a.playbackRate = settings.rate || 1;
-    a.onended = a.onerror = () => res();
+    a.onended = a.onerror = a.onpause = () => res(); // pause = gestoppt (stopSpeech)
     a.play().catch(() => res());
     if (token) token.audio = a;
   });
@@ -2556,8 +2595,7 @@ function readChapter(root, book, ch) {
   const stopRead = () => {
     if (readToken) readToken.stop = true;
     readToken = null;
-    speechSynthesis.cancel();
-    gttsStop();
+    stopSpeech();
     listening = false;
     $('#rd-play', root).textContent = '▶ Vorlesen';
     $$('.rs.now', root).forEach(x => x.classList.remove('now'));
@@ -2754,7 +2792,7 @@ function retellView(root, book, ch) {
       try { await prev.done; } catch (e) { /* Meldung kommt aus micToggle */ }
       await wait(80);
     } else cancelDictation();
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    stopSpeech();
     const d = dictation(live => { ta.value = (r.draft ? r.draft + ' ' : '') + '[DE: ' + (live || '…') + ']'; }, 'de-DE', 20000);
     d.btn = deBtn;
     activeDictation = d;
@@ -3434,12 +3472,12 @@ function driveSay(text, de) {
     const run = driveRun;
     let done = false, dog = null, tries = 0, turn = 0;
     const end = () => { if (done) return; done = true; clearTimeout(dog); if (driveRun === run) run.abort = null; res(); };
-    run.abort = () => { end(); speechSynthesis.cancel(); };
+    run.abort = () => { end(); stopSpeech(); };
     const retry = t => {
       if (done || t !== turn) return;
       turn++; // späte Meldungen des alten Versuchs ignorieren
       clearTimeout(dog);
-      speechSynthesis.cancel();
+      stopSpeech();
       if (++tries >= DRIVE_VOICE_TRIES) { run.abort = null; driveProblem('voice').then(end); run.stop = true; return; }
       setTimeout(attempt, 400);
     };
@@ -3609,7 +3647,7 @@ function driveStop() {
   try { r.wake && r.wake.release(); } catch (e) {}
   driveRun = null;
   listening = false;
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  stopSpeech();
 }
 // Wie die normale Abfrage: Wörter mit Tagesportion, Sätze ohne „Später“, Teile vor dem ganzen Satz – nur Fälliges, nichts Neues
 // Heute schon in der normalen Abfrage dran (egal welche Bewertung) → im Auto-Modus heute nicht nochmal.
@@ -3958,7 +3996,7 @@ function stopAudio() {
   if (listenToken) listenToken.stop = true;
   listenToken = null;
   listening = false;
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  stopSpeech();
 }
 
 function listenSeg(active) {
@@ -4282,7 +4320,7 @@ function shadowCue(pane, text) {
   }
   return {
     async run(times, rate) {
-      if (shadowToken) { shadowToken.stop = true; shadowToken = null; speechSynthesis.cancel(); reset(); return; }
+      if (shadowToken) { shadowToken.stop = true; shadowToken = null; stopSpeech(); reset(); return; }
       const token = { stop: false };
       shadowToken = token;
       const pause = Math.max(1500, text.length * 80 / rate);
@@ -4352,7 +4390,7 @@ views.shadow = function (root) {
       </div>
       <p class="muted small">„Aussprache prüfen“ nutzt die Spracherkennung des Browsers – ein grober Hinweis, kein Urteil über den Akzent.</p>`;
     fillPhotos(pane);
-    if (shadowToken) { shadowToken.stop = true; shadowToken = null; speechSynthesis.cancel(); }
+    if (shadowToken) { shadowToken.stop = true; shadowToken = null; stopSpeech(); }
     const cue = shadowCue(pane, s.t);
     cue.run(1, settings.rate);
     $('#s-play', pane).onclick = () => cue.run(1, settings.rate);
@@ -5635,7 +5673,7 @@ function textDetail(root, tx) {
   const stopPlay = () => {
     if (textPlayToken) textPlayToken.stop = true;
     textPlayToken = null;
-    speechSynthesis.cancel();
+    stopSpeech();
     listening = false;
     $('#tx-play', root).textContent = '▶ Alles vorlesen';
     $$('[data-tp]', root).forEach(x => { x.textContent = '🔊'; });

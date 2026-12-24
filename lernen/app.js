@@ -2456,7 +2456,21 @@ function videoCard() {
   </div>`;
 }
 let videoBusy = false;
-function videoSetup(root, v) {
+// Ein-Tipp-Link (Rückmeldung 24.12.2026: Transkript lässt sich am Handy nicht kopieren):
+// #vtext/<YouTube-ID>.<Text als base64url> – Claude im Projekt schickt den Link, der Text steht nur in der Adresse
+// (wird nicht an den Server geschickt, nicht im Repo). Text übernehmen, Adresse sofort bereinigen, Aufbereitung starten.
+// Link bauen: node lernen/tools/video-link.js <YouTube-ID> <textdatei>
+views.vtext = function (root, arg) {
+  const [id, data] = (arg || '').split('.');
+  const v = ytId(id);
+  let text = '';
+  try { text = decodeURIComponent(escape(atob((data || '').replace(/-/g, '+').replace(/_/g, '/')))); } catch (e) { /* unten */ }
+  history.replaceState(null, '', location.href.split('#')[0] + (v ? '#read/video~' + v : '#read'));
+  if (!v || text.split(/\s+/).length < 20) { toast('Link unvollständig'); views.read(root); return; }
+  if (!books().find(b => b.video === v)) save('sl.videotext.' + v, text);
+  videoSetup(root, v, true);
+};
+function videoSetup(root, v, auto) {
   v = ytId(v);
   if (!v) { location.hash = '#read'; return; }
   const old = books().find(b => b.video === v);
@@ -2469,7 +2483,7 @@ function videoSetup(root, v) {
     <div class="card"><b>1. Video einmal ansehen</b>
       <p class="muted small">Erst nur zuschauen und die Bilder genießen. Alles verstehen musst du nicht.</p></div>
     <div class="card"><b>2. Text des Videos einfügen</b>
-      <p class="muted small">So kommst du an den Text: auf YouTube unter dem Video „…mehr“ → „Transkript anzeigen“, alles markieren und kopieren (am Computer am einfachsten). Zeitangaben, Wiederholungen und englische Teile räumt Claude auf. Der Text bleibt nur auf deinem Gerät.</p>
+      <p class="muted small">Am einfachsten: Claude im Projekt schickt dir einen Link, der den Text mitbringt – antippen, fertig. Sonst: auf YouTube unter dem Video „…mehr“ → „Transkript anzeigen“, alles markieren und kopieren (am Computer am einfachsten). Zeitangaben, Wiederholungen und englische Teile räumt Claude auf. Der Text bleibt nur auf deinem Gerät.</p>
       <textarea id="vd-text" rows="7" placeholder="Text hier einfügen …">${esc(draft)}</textarea>
       ${talkCfg.key ? `<button class="btn primary big" id="vd-go" style="margin-top:10px" ${videoBusy ? 'disabled' : ''}>${videoBusy ? '🤖 Claude bereitet den Text vor …' : '📖 Daraus Lesetext + Karten machen'}</button>
       <p class="muted small">Claude teilt den Text in Sätze, übersetzt Satz und Wörter und macht 3 Fragen. Einmalig grob 10–20 Cent (Schätzung), danach kostenlos.</p>`
@@ -2489,6 +2503,7 @@ function videoSetup(root, v) {
       if (location.hash === '#read/video~' + v) location.hash = `#read/${book.id}~1`;
     } catch (e) { videoBusy = false; toast(e.message); if (location.hash === '#read/video~' + v) videoSetup(root, v); }
   };
+  if (auto && !videoBusy && draft) $('#vd-go', root).click();
 }
 async function importVideoText(v, text, meta) {
   const lang = settings.lang === 'it' ? 'Italian' : 'English';

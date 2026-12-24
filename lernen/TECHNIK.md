@@ -67,4 +67,5 @@ Großer Knopf ganz oben auf der Startseite (`.speak-btn`, aus bei Eltern-Sperre)
 - Vorschläge in `VIDEO_STORIES` (id, lang, title, channel, level, min, about, parts = Sprungstellen in Sekunden), Karte `videoCard()` auf `#read`, eigener Link über `ytId()`.
 - `videoSetup()`: Video (`ytBox()`, iframe youtube-nocookie, Sprungknöpfe `[data-yt]`), Textfeld (Entwurf in `sl.videotext.<id>`), `importVideoText()` → Claude räumt das Transkript auf (eine Fassung, ohne Zeitangaben/Wiederholungen/Englisch, nicht umschreiben) mit `READ_SCHEMA`.
 - Ergebnis: normales Buch in `state.books` mit `book.video` und genau 1 Kapitel. `readBook()`/`readChapter()` zeigen das Video oben und keinen Knopf „Kapitel schreiben“; `#read/<id>~new` und Wegweiser springen bei Video-Büchern zum Text statt ein Kapitel zu schreiben.
+- Ein-Tipp-Link `views.vtext` (`#vtext/<ID>.<base64url-Text>`, Bau: `lernen/tools/video-link.js`): Text → `sl.videotext.<ID>`, Adresse sofort auf `#read/video~<ID>`, `videoSetup(root, v, true)` startet die Aufbereitung.
 - Der Text kommt nie ins Repo (fremde Rechte), nur in den Browser des Nutzers.

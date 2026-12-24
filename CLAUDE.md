@@ -76,6 +76,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - 23.12.2026: 📱 Schlüssel per QR-Code aufs Handy: unter Reden → ⚙️ (`#talk/setup`) Karte „Schlüssel aufs Handy übertragen“, QR-Code entsteht im Browser (`vendor/qrcode.min.js`, aus der Rhetorik-App), Link `#setup/…` übernimmt Claude- und Google-Schlüssel und löscht sich sofort aus der Adresse. Kostenlos.
 - 22.12.2026: Wortkarten aus Geschichten: Claude gibt Verben jetzt mit Person an („sai“ = „du weißt“, vorher oft nur „weiß“); hat ein Wort in einer späteren Geschichte eine andere Bedeutung, kommt sie mit „ / “ auf die Karte (höchstens 3); Knopf „🔍 Karten aus Geschichten prüfen“ unter 📖 Lesen: Claude Haiku prüft alte eigene Karten mit ihrem Satz und korrigiert nur Falsches, Lernstand bleibt (geschätzt unter 1 Cent).
 - 24.12.2026: 🔊 Google-Stimme auch für Wörter und Sätze (Italienisch + Englisch, überall wo `speak()` die Lernsprache spricht, auch Auto-Modus): feste Stimme wie der Erzähler (Charon), Ton gespeichert, Wiederholen kostenlos. Deutsch bleibt Handy-Stimme. Ohne Schlüssel, bei Fehler oder Antwort > 2,5 s: Handy-Stimme (Ton lädt weiter, nächstes Mal Google). Neue `stopSpeech()` stoppt beides.
+- 24.12.2026: 🏁 Geschichte als Challenge statt „Deine Lernzeit heute“: kein Tagesziel im Wegweiser, sondern „Kapitel 2 von 5“, vier Schritte pro Kapitel (Lesen → Nacherzählen → Üben → 4-3-2), Merker am Kapitel. Neue Geschichten haben 5 Kapitel mit richtigem Ende (Claude schreibt das Finale), danach 🏆 + neue Geschichte oder Fortsetzung. Nacherzählen: Ziel 3 kurze Sätze (≈ 15 Wörter), dann „Geschafft“, Rest Bonus. Keine Mehrkosten.
 
 ## 7. Offene Punkte
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
@@ -96,6 +97,7 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Rhetorik-Ideen (nicht gebaut): Einwand-Rollenspiel, Ausdruck-Karteikarten, Sync, Kamera in Stufe „Frei“, Shorts aus langem Skript.
 - Google-Stimme für Wörter/Sätze (Test 52) nur simuliert; Ladezeit am Handy, Bluetooth im Auto-Modus und Klang einzelner Wörter unbestätigt.
 - Schlüssel-QR (Test 51) nur simuliert: Code im Test mit QR-Leser gelesen, echter Handy-Scan unbestätigt.
+- Challenge (24.12.) nur simuliert getestet (Test 53); ob die Finale-Anweisung echte gute Enden liefert, unbestätigt. Minutenbalken + 🔥-Serie auf der Startseite sind noch tagesbezogen (nicht angefasst).
 - Rhetorik-Skripte: Apps Script bereitgestellt (28.11.2026), am Chromebook verbunden. Handy per „📱 Aufs Handy übertragen“ (QR-Code) – echter Scan noch nicht bestätigt.
 
 ## 8. Wo steht was?

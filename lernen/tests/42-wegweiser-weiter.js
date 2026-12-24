@@ -25,15 +25,15 @@ const URL = 'http://localhost:8765/';
   await p.evaluate(() => {
     localStorage.setItem('sl.talkcfg', JSON.stringify({ key: 'sk-test' }));
     allWords().slice(0, 40).forEach(w => { state.srs[w.id] = { iv: 1, due: today() - 1, ef: 2.5, n: 1 }; });
-    // Kapitel 1 gestern gelesen, Fragen beantwortet
-    state.books = [{ id: 'b1', title: 'Libro', theme: 'x', len: 150, ts: Date.now(), chapters: [{ n: 1, title: 'Uno', summary: '', score: 1, readTs: Date.now() - 86400000 * 1.2,
+    // Kapitel 1 gestern gelesen, alle vier Schritte erledigt (Challenge seit 24.12.2026)
+    state.books = [{ id: 'b1', title: 'Libro', theme: 'x', len: 150, ts: Date.now(), chapters: [{ n: 1, title: 'Uno', summary: '', score: 1, readTs: Date.now() - 86400000 * 1.2, drill: 1, retell: { ok: 1, rounds: [{ ts: 1, words: [] }] },
       questions: [{ q: 'Wer?', options: ['Katze', 'Hund'], answer: 0, explain: '.' }], lookups: [], ts: Date.now(), sentences: [{ t: 'Il gatto dorme.', de: 'Die Katze schläft.', words: [] }] }] }];
     persist();
   });
   await p.goto(URL + '#read/b1~1'); await p.reload();
   console.log('old chapter quiz:', (await p.textContent('#rd-quiz b')).trim());
   await p.goto(URL + '#home');
-  console.log('lesen:', await p.getAttribute('#path-go', 'href'), '|', (await p.textContent('#path .plan-step .meta')).trim());
+  console.log('lesen:', await p.getAttribute('#path-go', 'href'), '|', (await p.textContent('#path-go')).trim());
   await p.click('#path-go');
   await p.waitForFunction(() => location.hash === '#read/b1~2', null, { timeout: 5000 });
   console.log('new chapter written + opened:', await p.evaluate(() => location.hash), '| requests:', reqs.length);
@@ -45,7 +45,7 @@ const URL = 'http://localhost:8765/';
   await p.click('#rt-check');
   await p.waitForSelector('#rt-432');
   console.log('after retell:', (await p.textContent('#path-next')).trim());
-  await p.evaluate(() => { dayLog().sec.vocab = 900; persist(); });
+  
   await p.evaluate(() => { RETELL_ROUNDS.splice(0, 3, 1, 1, 1); });
   await p.click('#rt-432');
   for (let i = 0; i < 3; i++) { await p.waitForSelector('#rt-start'); await p.click('#rt-start'); await p.waitForFunction(n => !document.querySelector('h1').textContent.includes('Runde ' + n), i + 1, { timeout: 5000 }); }

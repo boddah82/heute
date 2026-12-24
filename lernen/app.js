@@ -2193,9 +2193,9 @@ function markWord(txt, w) {
 }
 
 const READ_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['book', 'title', 'sentences', 'summary', 'questions', 'bible', 'cast'],
+  type: 'object', additionalProperties: false, required: ['book', 'title', 'sentences', 'summary', 'questions', 'bible', 'cast', 'link', 'plan'],
   properties: {
-    book: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, bible: { type: 'string' },
+    book: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' }, bible: { type: 'string' }, link: { type: 'string' }, plan: { type: 'array', items: { type: 'string' } },
     cast: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'g'], properties: { name: { type: 'string' }, g: { type: 'string', enum: ['m', 'f'] } } } },
     sentences: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'de', 'para', 'words', 'sp'], properties: {
       t: { type: 'string' }, de: { type: 'string' }, para: { type: 'boolean' }, sp: { type: 'string' },
@@ -2242,7 +2242,7 @@ async function writeChapter(book) {
 Level ${stage.id} (vocabulary-based estimate): ${style}. This chapter: about ${book.len} words.
 The learner should understand about 95 % without help: mostly words they already know, at most about one new word every two sentences; new words must be guessable from context and come back 2–3 times in the chapter.
 Words the learner knows (for orientation): ${known.length ? known.join(', ') : 'almost none'}.
-${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\n${book.bible ? `Story notes (characters, open threads, plan):\n${book.bible}\n` : ''}Full text of the previous chapter ${book.chapters.length}:\n${lastText}\nWrite chapter ${book.chapters.length + 1}: pick up directly where the previous chapter ended – resolve or continue its final hook, same characters, same places, consistent facts. The reader must feel it is the same story.\n${arc}` : arc}
+${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\n${book.bible ? `Story notes (characters, open threads, plan):\n${book.bible}\n` : ''}${(book.plan || []).length ? `Plan for the whole story (follow it, this chapter is step ${book.chapters.length + 1}):\n${book.plan.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n` : ''}Full text of the previous chapter ${book.chapters.length}:\n${lastText}\nWrite chapter ${book.chapters.length + 1}: pick up directly where the previous chapter ended – resolve or continue its final hook, same characters, same places, consistent facts. The reader must feel it is the same story.\n${arc}` : arc}
 ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a good author of easy readers would – simple, never unnatural. Write it like a real story, not a report (feedback 23.12.2026: chapters felt like a narrator summarising):
 - Start in the middle of a scene: a character speaks within the first 2–3 sentences. No introduction paragraphs that describe people, their age, job or habits ("Lucia is young and intelligent. She works in a bar. Every morning …") – the reader gets to know them through what they say and do, a detail at a time.
 - Tell it in 1–3 concrete scenes that happen in front of the reader (a place, a moment, people doing things) – never summarise ("then they talked about …"), never list habits ("every day he …").
@@ -2252,7 +2252,7 @@ ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a goo
 - Show feelings through what people say and do, not by naming them.
 - Everyday spoken language the learner can use in real life: greetings, questions, short reactions (${settings.lang === 'it' ? '"Davvero?", "Dai!", "Boh"' : '"Really?", "Come on!", "No idea"'}), but still on the level above.
 ${chNo >= goal ? '- End the story: the problem is solved, the characters get what they wanted (or learn something), the reader feels the story is complete.' : '- End the chapter with a clear hook: an open question, a surprise or a decision that makes the reader want the next chapter.'}
-Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "sp" = name of the character whose words are spoken aloud in this sentence ("" if none; put direct speech always in ${settings.lang === 'it' ? '«…»' : '“…”'} quotes, the audiobook reads it in that character's voice), "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "cast" = every character who speaks in the story so far, with "name" exactly as used in "sp" and "g" = gender m/f (keep earlier names: ${JSON.stringify(book.cast || [])}); "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the remaining chapters up to the ending in chapter ${goal} (if this is the last chapter: a short note how the story ended); "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
+Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "sp" = name of the character whose words are spoken aloud in this sentence ("" if none; put direct speech always in ${settings.lang === 'it' ? '«…»' : '“…”'} quotes, the audiobook reads it in that character's voice), "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "cast" = every character who speaks in the story so far, with "name" exactly as used in "sp" and "g" = gender m/f (keep earlier names: ${JSON.stringify(book.cast || [])}); "plan" = the plan of the whole story, exactly ${goal} short English lines, one per chapter, from chapter 1 to the ending in chapter ${goal} (if a plan was given: return it unchanged, adjust only chapters not yet written, and only if needed; chapters already written must match what really happened); "link" = one short, simple German sentence for the learner: ${chNo === 1 ? 'what the story is about (no spoilers)' : 'how this chapter continues right where the previous chapter ended (e.g. "Lucia und Marco gehen zum See und finden …")'}; "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the remaining chapters up to the ending in chapter ${goal} (if this is the last chapter: a short note how the story ended); "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
     [{ role: 'user', content: `Write chapter ${book.chapters.length + 1}.` }], READ_SCHEMA, 16000);
   cost += r.cost;
   if (goodChapter(r.data)) break;
@@ -2261,9 +2261,11 @@ Return: "book" = a short title for the whole story in ${lang} (keep it if it alr
   const d = r.data;
   d.sentences = d.sentences.filter(x => x && x.t && x.t.trim());
   if (!book.title) book.title = d.book;
+  const before = { bibleBefore: book.bible || '', planBefore: book.plan || null };
   if (d.bible) book.bible = d.bible;
+  if (Array.isArray(d.plan) && d.plan.length) book.plan = d.plan;
   mergeCast(book, d.cast);
-  book.chapters.push({ n: book.chapters.length + 1, title: d.title, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now(), voiced: d.sentences.some(x => typeof x.sp === 'string') });
+  book.chapters.push({ n: book.chapters.length + 1, title: d.title, link: d.link || '', ...before, sentences: d.sentences, summary: d.summary, questions: d.questions, lookups: [], ts: Date.now(), voiced: d.sentences.some(x => typeof x.sp === 'string') });
   book.ts = Date.now();
   persist();
   return cost;
@@ -2545,6 +2547,28 @@ async function nextChapter(root, book) {
     if (location.hash.startsWith('#read/' + book.id)) location.hash = `#read/${book.id}~${book.chapters.length}`;
   } catch (e) { readBusy = null; toast(e.message); if (location.hash === '#read/' + book.id) readBook(root, book); }
 }
+// Rückmeldung 24.12.2026: „Kapitel 2 hat nichts mit Kapitel 1 zu tun“ → letztes Kapitel neu schreiben lassen.
+// Story-Notizen/Plan auf den Stand vor dem misslungenen Kapitel zurück; klappt das Schreiben nicht, bleibt das alte Kapitel.
+async function rewriteLast(book) {
+  const old = book.chapters[book.chapters.length - 1];
+  if (!old || old.n < 2) return;
+  const keep = { bible: book.bible, plan: book.plan };
+  book.chapters.pop();
+  // ältere Kapitel ohne gemerkten Stand: Notizen könnten schon das misslungene Kapitel enthalten → leeren
+  book.bible = old.bibleBefore !== undefined ? old.bibleBefore : '';
+  if (old.planBefore !== undefined) book.plan = old.planBefore || null;
+  readBusy = book.id;
+  location.hash = '#read/' + book.id;
+  try {
+    const cost = await writeChapter(book);
+    toast(`Kapitel ${book.chapters.length} neu geschrieben (≈ $${cost.toFixed(2)})`);
+    readBusy = null;
+    location.hash = `#read/${book.id}~${book.chapters.length}`;
+  } catch (e) {
+    book.chapters.push(old); Object.assign(book, keep); persist();
+    readBusy = null; toast(e.message + ' – das alte Kapitel bleibt.'); route();
+  }
+}
 // Wörter aus Sätzen mit Wort-für-Wort-Übersetzung (Lesekapitel, eigene Texte)
 function chapterWords(ch) {
   const clean = t => t.replace(/[.,!?;:«»"“”„()…—–]+/g, '').trim();
@@ -2715,6 +2739,8 @@ function readChapter(root, book, ch) {
   root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#read" id="rd-all">📚 Alle Geschichten</a></div>
     <h1 style="margin-bottom:4px">${esc(ch.title)}</h1>
     <p class="muted small">${book.video ? 'Text zum Video' : `Kapitel ${ch.n} von ${bookGoal(book)}${ch.n === bookGoal(book) ? ' (Finale)' : ''}`} · Wort antippen für die Bedeutung</p>
+    ${ch.link && !book.video ? `<p class="small" style="margin:0 0 8px">${ch.n > 1 ? '↩ ' : '📖 '}${esc(ch.link)}</p>` : ''}
+    ${isLast && ch.n > 1 && !book.video && talkCfg.key ? `<p class="muted small" style="margin:0 0 8px">Passt nicht zu Kapitel ${ch.n - 1}? <button class="btn small" id="rd-redo" ${readBusy ? 'disabled' : ''}>🔄 Neu schreiben</button></p>` : ''}
     ${book.video ? ytBox(book, true) : ''}
     <div class="row" style="margin-bottom:8px">
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
@@ -2827,6 +2853,10 @@ function readChapter(root, book, ch) {
     if (readToken === token) stopRead();
   };
   if ($('#rd-next', root)) $('#rd-next', root).onclick = () => { location.hash = '#read/' + book.id; setTimeout(() => nextChapter($('#view'), book), 50); };
+  if ($('#rd-redo', root)) $('#rd-redo', root).onclick = () => {
+    if (!confirm(`Kapitel ${ch.n} neu schreiben lassen, passend zu Kapitel ${ch.n - 1}?\n\nDas jetzige Kapitel ${ch.n} wird ersetzt (grob 10–20 Cent). Schon gelernte Wörter bleiben.`)) return;
+    rewriteLast(book);
+  };
   // Verständnisfragen
   $$('#rd-cards [data-dir]', root).forEach(c => { c.onclick = () => { settings.cardRev = c.dataset.dir === '1'; saveSettings(); readChapter(root, book, ch); }; });
   $('#rd-qstart', root).onclick = () => {

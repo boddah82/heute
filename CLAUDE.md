@@ -77,7 +77,10 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - 22.12.2026: Wortkarten aus Geschichten: Claude gibt Verben jetzt mit Person an („sai“ = „du weißt“, vorher oft nur „weiß“); hat ein Wort in einer späteren Geschichte eine andere Bedeutung, kommt sie mit „ / “ auf die Karte (höchstens 3); Knopf „🔍 Karten aus Geschichten prüfen“ unter 📖 Lesen: Claude Haiku prüft alte eigene Karten mit ihrem Satz und korrigiert nur Falsches, Lernstand bleibt (geschätzt unter 1 Cent).
 - 24.12.2026: 🔊 Google-Stimme auch für Wörter und Sätze (Italienisch + Englisch, überall wo `speak()` die Lernsprache spricht, auch Auto-Modus): feste Stimme wie der Erzähler (Charon), Ton gespeichert, Wiederholen kostenlos. Deutsch bleibt Handy-Stimme. Ohne Schlüssel, bei Fehler oder Antwort > 2,5 s: Handy-Stimme (Ton lädt weiter, nächstes Mal Google). Neue `stopSpeech()` stoppt beides.
 
+- 24.12.2026: 🎬 Geschichte mit Video (Test, unter 📖 Lesen): YouTube-Video in der App ansehen (youtube-nocookie, Sprungknöpfe zu den Video-Teilen), Text des Videos selbst einfügen (Transkript, bleibt nur im Browser, nicht im Repo), Claude macht daraus einen Lesetext mit Sätzen, Wörtern, 3 Fragen (geschätzt einmalig 10–20 Cent). Wird ein normales Buch mit `book.video` und genau 1 Kapitel: Lesen, Karten, Nacherzählen, 4-3-2 wie gewohnt, kein „Kapitel schreiben“. Vorschlag: „Luigi e il signor Mario“ (Epic Italian Journey, A1–A2, 7 Min.), Liste `VIDEO_STORIES` in app.js; eigener YouTube-Link geht auch.
+
 ## 7. Offene Punkte
+- 🎬 Video-Geschichte (Test 53) nur simuliert: Einbetten des Videos am Handy, Transkript kopieren am Handy und Qualität der Claude-Aufbereitung unbestätigt. Wortschatz-Passung wird erst nach dem Anlegen angezeigt (Wörter x/y sitzen). Ricky entscheidet nach dem Test, ob weitere Videos dazukommen.
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
 - Gespräche: Italienisch nicht von Muttersprachler geprüft.
 - Bei „Gut“ zeigte eine Karte immer „gleich“ – ob Fehler, unbestätigt.

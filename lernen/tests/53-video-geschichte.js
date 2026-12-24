@@ -1,0 +1,60 @@
+// Browser-Test (Playwright): 🎬 Geschichte mit Video – Text einfügen → Buch mit Video, Karten, Nacherzählen, kein „Kapitel schreiben“.
+process.env.S = process.env.S || require('os').tmpdir();
+const { chromium } = require(process.env.PW || 'playwright');
+const URL = 'http://localhost:8765/';
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.route(/youtube/, r => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>video</p>' }));
+  const reqs = [];
+  await ctx.route('https://api.anthropic.com/**', async route => {
+    const r = route.request();
+    const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: H });
+    const req = JSON.parse(r.postData()); reqs.push(req);
+    const W = (t, de) => ({ t, de, ctx: '', base: '' });
+    const data = { book: 'Luigi', title: 'Luigi', summary: 'Luigi hilft.', bible: '', cast: [{ name: 'Mario', g: 'm' }],
+      questions: [{ q: 'Wie alt ist Luigi?', options: ['19', '85', '3'], answer: 0, explain: 'Am Anfang.' }],
+      sentences: [{ t: 'Luigi è un ragazzo di diciannove anni.', de: 'Luigi ist ein Junge von 19 Jahren.', para: true, sp: '', words: [W('Luigi', 'Luigi'), W('è', 'er-ist'), W('un', 'ein'), W('ragazzo', 'Junge'), W('di', 'von'), W('diciannove', 'neunzehn (19)'), W('anni.', 'Jahren')] },
+        { t: '«Grazie, Luigi», dice Mario.', de: '„Danke, Luigi“, sagt Mario.', para: false, sp: 'Mario', words: [W('«Grazie,', 'danke'), W('Luigi»,', 'Luigi'), W('dice', 'er-sagt'), W('Mario.', 'Mario')] }] };
+    route.fulfill({ status: 200, headers: H, body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: req.model, content: [{ type: 'text', text: JSON.stringify(data) }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 2000 } }) });
+  });
+  const p = await ctx.newPage();
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+  await p.goto(URL);
+  await p.evaluate(() => { localStorage.setItem('sl.talkcfg', JSON.stringify({ key: 'sk-test' })); settings.lang = 'it'; saveSettings(); });
+  await p.goto(URL + '#read'); await p.reload();
+  console.log('Karte auf Lesen-Seite:', await p.isVisible('#vd-card'), '| Vorschlag Luigi:', (await p.textContent('#vd-card')).includes('Luigi e il signor Mario'));
+  await p.fill('#vd-link', 'https://www.youtube.com/watch?v=IP4JLCBKnlg&t=3s');
+  await p.click('#vd-link-go');
+  await p.waitForSelector('#vd-text');
+  console.log('Link erkannt → Einrichtung:', p.url().endsWith('#read/video~IP4JLCBKnlg'), '| Video eingebettet:', await p.getAttribute('#vd-frame', 'src'));
+  await p.click('.chip[data-yt="291"]');
+  console.log('Sprung „Ohne Untertitel“:', (await p.getAttribute('#vd-frame', 'src')).includes('start=291'));
+  await p.click('#vd-go'); await p.waitForTimeout(300);
+  console.log('Zu kurzer Text abgelehnt:', reqs.length === 0);
+  const transcript = '[0:00] hello in this video we are going to listen [0:27] Luigi è un ragazzo di 19 anni lui vive in un piccolo villaggio in Toscana Mario sorride e dice Grazie Luigi tu sei molto gentile [2:49] Luigi è un ragazzo di 19 anni';
+  await p.fill('#vd-text', transcript);
+  await p.reload(); await p.waitForSelector('#vd-text');
+  console.log('Entwurf bleibt nach Neuladen:', (await p.inputValue('#vd-text')) === transcript);
+  await p.click('#vd-go');
+  await p.waitForFunction(() => location.hash.endsWith('~1'), null, { timeout: 5000 });
+  const sys = reqs[0].system, user = reqs[0].messages[0].content;
+  console.log('Text an Claude:', user.includes('Toscana'), '| Wiederholungen/Intro weg verlangt:', /exactly one telling/.test(sys) && /English parts/.test(sys), '| nicht umschreiben:', /Do NOT rewrite/.test(sys));
+  const bk = await p.evaluate(() => state.books.find(x => x.video));
+  console.log('Buch:', bk.title, '| video:', bk.video, '| Kapitel:', bk.chapters.length, '| Sätze:', bk.chapters[0].sentences.length, '| Mario spricht:', bk.chapters[0].sentences[1].sp);
+  console.log('Kapitelseite: Video oben:', await p.isVisible('#vd-frame'), '| Wörter-Runde:', await p.isVisible('#rd-cards'), '| Nacherzählen:', await p.isVisible('#rd-retell'), '| kein „Kapitel schreiben“:', !(await p.$('#rd-next')));
+  await p.goto(URL + '#read/' + bk.id);
+  console.log('Buchseite: Video:', await p.isVisible('#vd-frame'), '| kein „Kapitel schreiben“:', !(await p.$('#rd-next')));
+  await p.goto(URL + '#read/video~IP4JLCBKnlg');
+  await p.waitForTimeout(200);
+  console.log('Schon angelegt → direkt zum Buch:', p.url().endsWith('#read/' + bk.id));
+  await p.evaluate(id => { state.books.find(x => x.id === id).chapters[0].readTs = Date.now(); persist(); }, bk.id);
+  await p.goto(URL + '#read/' + bk.id + '~new'); await p.waitForTimeout(300);
+  console.log('Wegweiser ~new schreibt kein neues Kapitel:', reqs.length === 1, '| landet beim Text:', p.url().endsWith('~1'));
+  await p.goto(URL + '#read/' + bk.id + '~1~cards'); await p.waitForTimeout(300);
+  console.log('Wörter-Runde startet:', await p.evaluate(() => document.body.innerText.includes('Nochmal')) );
+  console.log('Lesen-Liste zeigt ✓:', await (async () => { await p.goto(URL + '#read'); return (await p.textContent('#vd-card')).includes('schon angelegt'); })());
+  console.log('errors:', errs.length ? errs : 'keine');
+  await b.close();
+})();

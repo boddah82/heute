@@ -251,3 +251,7 @@ mark { background: var(--accent-soft); color: var(--accent); font-weight: 700; b
 .btn.speak-btn span { font-size: 13px; font-weight: 400; opacity: .9; }
 .plan-step.done b, .plan-step.done .meta { opacity: .55; }
 .plan-step.done .num { color: var(--good); }
+
+/* 🎬 Geschichte mit Video */
+.yt { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; }
+.yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

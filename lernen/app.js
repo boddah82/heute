@@ -949,8 +949,10 @@ function recallSession(root, ids, cfg) {
     keyHandler = null;
     cancelDictation();
     if (!queue.length) {
+      // Challenge: Runde aus einem Kapitel beendet (oder nichts zu üben) → Schritt „Üben“ erledigt
+      if (cfg.pathCh && !cfg.pathCh.ch.drill && (done || !ids.length)) { cfg.pathCh.ch.drill = Date.now(); cfg.pathCh.book.ts = Date.now(); persist(); }
       root.innerHTML = `<div class="card flash"><div class="target">🎉</div>
-        <p>${done ? `Fertig – ${done} Abfragen.` : cfg.emptyText}</p>${done && bite ? cheer() : ''}</div>${typeof cfg.doneExtra === 'function' ? cfg.doneExtra() : (cfg.doneExtra || '')}${done ? (cfg.pathCh ? pathNextLink(cfg.pathCh.book, cfg.pathCh.ch) || `<a class="btn primary big" href="${cfg.quitHref}" style="display:block;margin-top:10px;text-align:center">‹ Zurück zu „${esc(cfg.pathCh.ch.title)}“</a>` : pathNextLink()) : ''}`;
+        <p>${done ? `Fertig – ${done} Abfragen.` : cfg.emptyText}</p>${done && bite ? cheer() : ''}</div>${typeof cfg.doneExtra === 'function' ? cfg.doneExtra() : (cfg.doneExtra || '')}${done || cfg.pathCh ? (cfg.pathCh ? pathNextLink(cfg.pathCh.book, cfg.pathCh.ch) || `<a class="btn primary big" href="${cfg.quitHref}" style="display:block;margin-top:10px;text-align:center">‹ Zurück zu „${esc(cfg.pathCh.ch.title)}“</a>` : pathNextLink()) : ''}`;
       cfg.onDone && cfg.onDone(root);
       return;
     }
@@ -1127,74 +1129,108 @@ views.locked = function (root) {
     <p class="muted small">Freischalten unter Einstellungen → Eltern-Sperre, mit PIN.</p></div>`;
 };
 
-// ---------- 🧭 Wegweiser „Deine Lernzeit heute“ ----------
-// Vier Teile nach Paul Nations „vier Stränge“ (Idee aus Video, 18.12.2026), je etwa ein Viertel der Tageszeit:
-// Lesen (Input) → Nacherzählen mit Korrektur (Output) → Karten/Grammatik festigen → 4-3-2 (Flüssigkeit).
-// Ein Knopf „▶ Weiter“ führt zum ersten offenen Teil. Erledigt-Merker im Tages-Log (Sync: Maximum je Feld).
-// Ohne Claude-Schlüssel, mit Eltern-Sperre oder ganz am Anfang gilt weiter „Heute zuerst“ (todayPlan).
-function pathChapters() {
+// ---------- 🏁 Geschichte als Challenge (24.12.2026, ersetzt „Deine Lernzeit heute“) ----------
+// Rickys Wunsch: kein Tages- oder Minutenziel, sondern ein Spiel mit Ziel. Eine Geschichte hat ein festes Ende
+// (STORY_GOAL Kapitel), jedes Kapitel vier Schritte nach Paul Nations „vier Stränge“: Lesen → Nacherzählen →
+// Üben → 4-3-2. Anzeige: „Kapitel 2 von 5 · Schritt 3 von 4“. Tempo bestimmt Ricky selbst, nichts ist an Tage gebunden.
+// Erledigt-Merker liegen am Kapitel: readTs, retell.fb/retell.ok, drill, retell.rounds.
+const STORY_GOAL = 5;
+const RETELL_MIN_WORDS = 15; // „3 kurze Sätze reichen“ – danach ist Nacherzählen geschafft, alles Weitere Bonus
+// Video-Geschichten (book.video, eigener Thread) haben genau ihre Kapitel, nichts wird dazugeschrieben
+function bookGoal(b) { return b.video ? Math.max(1, b.chapters.length) : b.goal || Math.max(STORY_GOAL, b.chapters.length + 1); }
+const CH_STEPS = [
+  { key: 'read', icon: '📖', title: 'Lesen', why: c => `„${c.title}“ lesen oder hören, dann 3 Fragen`, done: c => !!c.readTs, mode: '' },
+  { key: 'speak', icon: '🗣', title: 'Nacherzählen', why: () => '3 kurze Sätze reichen – alles Weitere ist Bonus', done: c => !!(c.retell && (c.retell.fb || c.retell.ok)), mode: '~retell' },
+  { key: 'cards', icon: '🃏', title: 'Üben', why: () => 'eine Wörter-Runde aus dem Kapitel (Sätze-Runde als Bonus)', done: c => !!c.drill, mode: '~cards' },
+  { key: 'flow', icon: '⏱', title: 'Flüssig: 4-3-2', why: () => 'dasselbe Kapitel in 4, 3 und 2 Minuten erzählen', done: c => !!(c.retell && c.retell.rounds && c.retell.rounds.length), mode: '~flow' },
+];
+function chapterSteps(b, c) { return CH_STEPS.map(s => ({ key: s.key, icon: s.icon, title: s.title, why: s.why(c), done: s.done(c), href: `#read/${b.id}~${c.n}${s.mode}` })); }
+function chapterDone(c) { return CH_STEPS.every(s => s.done(c)); }
+// Wo steht die Geschichte? Aktuelles Kapitel = zuletzt gelesenes, solange dort noch Schritte offen sind, sonst das nächste ungelesene.
+// Alte Kapitel mit offenen Schritten bremsen nicht (eigenes Tempo).
+function storyState(b) {
+  const goal = bookGoal(b);
+  const read = b.chapters.filter(c => c.readTs);
+  const lastRead = read[read.length - 1];
+  const cur = lastRead && !chapterDone(lastRead) ? lastRead : b.chapters.find(c => !c.readTs && (!lastRead || c.n > lastRead.n)) || null;
+  const finished = !cur && b.chapters.length >= goal;
+  const n = cur ? cur.n : Math.min(goal, b.chapters.length + 1);
+  const steps = cur ? chapterSteps(b, cur) : [];
+  const stepsDone = steps.filter(s => s.done).length;
+  const doneTotal = finished ? goal * 4 : (n - 1) * 4 + stepsDone;
+  let next = steps.find(s => !s.done) || null;
+  if (!next && !finished) next = { key: 'write', icon: '✍️', title: n === goal ? `Letztes Kapitel ${n} schreiben` : `Kapitel ${n} schreiben`, why: n === goal ? 'das Finale – die Geschichte bekommt ihr Ende' : 'Claude schreibt es, grob 10–20 Cent', href: `#read/${b.id}~new` };
+  return { book: b, goal, cur, n, steps, stepsDone, finished, pct: Math.round(doneTotal / (goal * 4) * 100), next };
+}
+function activeBook() {
   // Zuletzt geöffnete Geschichte (pro Gerät), sonst die zuletzt geänderte
-  const b = books().find(x => x.id === load('sl.readcur', '') && x.chapters.length) || books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0];
-  if (!b || !b.chapters.length) return { book: null };
-  const t0 = today();
-  const readToday = b.chapters.slice().reverse().find(c => c.readTs && dayOf(c.readTs) === t0);
-  const next = b.chapters.find(c => !c.readTs);
-  const last = b.chapters[b.chapters.length - 1];
-  return { book: b, next, readToday, speakCh: readToday || next || last };
+  return books().find(x => x.id === load('sl.readcur', '') && x.chapters.length) || books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0] || null;
 }
 function learningPath() {
   const learnedWords = Object.keys(state.srs).filter(isWordId).length;
   if (!talkCfg.key || talkLocked() || (!learnedWords && !state.level)) return null;
-  const l = dayLog();
-  const q = Math.max(5, Math.round(goalMin() / 4));
-  const pc = pathChapters();
-  const b = pc.book;
+  const b = activeBook();
   const plan = todayPlan();
   const cardStep = plan.steps.find(x => /^#(vocab|review|grammar|week)/.test(x.href));
-  const cardMin = Math.round(((l.sec.vocab || 0) + (l.sec.review || 0)) / 60);
-  const steps = [
-    { key: 'read', icon: '📖', title: 'Lesen',
-      why: !b ? 'eine Geschichte auf deinem Niveau beginnen' : pc.next ? `„${pc.next.title}“ lesen oder hören, dann die 3 Fragen` : pc.readToday ? `„${pc.readToday.title}“ – heute schon gelesen` : b.video ? `„${b.title}“ nochmal ansehen und lesen` : `neues Kapitel ${b.chapters.length + 1} (Claude schreibt es, grob 10–20 Cent), lesen, 3 Fragen`,
-      href: !b ? '#read' : pc.next ? `#read/${b.id}~${pc.next.n}` : pc.readToday ? `#read/${b.id}~${pc.readToday.n}` : b.video ? `#read/${b.id}~${b.chapters.length}` : `#read/${b.id}~new`,
-      done: !!(l.pRead || l.retells) },
-    { key: 'speak', icon: '🗣', title: 'Nacherzählen',
-      why: 'das Kapitel in deinen Worten erzählen, Claude verbessert, laut vorlesen',
-      href: b ? `#read/${b.id}~${pc.speakCh.n}~retell` : '#speak',
-      done: !!(l.retells || l.talks) },
-    { key: 'cards', icon: '🃏', title: 'Festigen',
-      why: cardStep ? cardStep.title + ' – ' + cardStep.why : 'Karten wiederholen',
-      href: cardStep ? cardStep.href : '#review',
-      done: !cardStep || cardMin >= q },
-    { key: 'flow', icon: '⏱', title: 'Flüssig: 4-3-2',
-      why: 'dieselbe Geschichte in 4, 3 und 2 Minuten erzählen',
-      href: b ? `#read/${b.id}~${pc.speakCh.n}~flow` : '#speak',
-      done: !!l.fluency },
-  ];
-  steps.forEach(x => { x.min = x.key === 'flow' ? 9 : q; });
-  return { steps, next: steps.find(x => !x.done), pause: plan.pause };
+  if (!b || !b.chapters.length) return { story: null, cardStep, next: { key: 'start', icon: '📖', title: 'Geschichte beginnen', why: 'eine Geschichte auf deinem Niveau, ' + STORY_GOAL + ' Kapitel', href: b ? `#read/${b.id}~new` : '#read' } };
+  const st = storyState(b);
+  return { story: st, cardStep, next: st.next };
 }
-// „▶ Weiter“ am Ende eines Schritts: führt zum nächsten offenen Teil des Wegweisers (oder „Heute geschafft“)
-// Ist dieses Kapitel das Kapitel, mit dem der Wegweiser heute arbeitet? (Altes Kapitel → nicht zum neuesten springen)
-function isPathChapter(book, ch) {
-  const pc = pathChapters();
-  return !!pc.book && pc.book.id === book.id && (pc.speakCh.n === ch.n || (!!pc.next && pc.next.n === ch.n));
+function chapterDots(st) {
+  return Array.from({ length: st.goal }, (_, i) => {
+    const c = st.book.chapters[i];
+    const cls = st.finished || (c && c.readTs && chapterDone(c)) || (st.cur && i + 1 < st.cur.n && c && c.readTs) ? 'done' : st.n === i + 1 ? 'on' : '';
+    const label = cls === 'done' ? '✓' : i + 1 === st.goal ? (i + 1) + ' 🏆' : String(i + 1);
+    return `<span class="chip ${cls === 'on' ? 'on' : ''}" data-ch="${i + 1}" style="min-width:32px;justify-content:center${cls === 'done' ? ';opacity:.6' : ''}">${label}</span>`;
+  }).join('');
 }
+// „▶ Weiter“ am Ende eines Schritts: nächster offener Schritt dieses Kapitels; ist das Kapitel komplett: „Kapitel geschafft“.
+// Altes Kapitel, das jemand nochmal übt, bleibt bei sich (keine Sprünge zum neuesten).
 function pathNextLink(book, ch) {
-  if (book && ch && !isPathChapter(book, ch)) return '';
   const p = learningPath();
   if (!p) return '';
-  if (!p.next) return `<div class="card" id="path-next" style="margin-top:10px"><b>✅ Heute geschafft!</b><p class="small" style="margin:4px 0 0">Alle vier Teile erledigt. Morgen geht es mit dem nächsten Kapitel weiter.</p><a class="btn primary big" href="#home" style="display:block;margin-top:8px;text-align:center">Zur Startseite</a></div>`;
+  if (book && ch) {
+    const open = chapterSteps(book, ch).find(s => !s.done);
+    if (open) return `<a class="btn primary big" id="path-next" href="${open.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${open.icon} ${esc(open.title)} <span class="small">(Schritt ${CH_STEPS.findIndex(s => s.key === open.key) + 1} von 4)</span></a>`;
+    const st = storyState(book);
+    if (st.finished) return storyDoneCard(st);
+    return `<div class="card" id="path-next" style="margin-top:10px"><b>🎉 Kapitel ${ch.n} von ${st.goal} geschafft!</b><p class="small" style="margin:4px 0 0">Alle vier Schritte erledigt. Weiter, wann du willst.</p>${st.next ? `<a class="btn primary big" href="${st.next.href}" style="display:block;margin-top:8px;text-align:center">▶ Weiter: ${st.next.icon} ${esc(st.next.title)}</a>` : ''}</div>`;
+  }
+  if (!p.next) return p.story && p.story.finished ? storyDoneCard(p.story) : '';
   return `<a class="btn primary big" id="path-next" href="${p.next.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${p.next.icon} ${esc(p.next.title)}</a>`;
 }
+function storyDoneCard(st) {
+  return `<div class="card" id="story-done" style="margin-top:10px;text-align:center"><div style="font-size:40px">🏆</div><b>Geschichte geschafft!</b>
+    <p class="small" style="margin:4px 0 8px">„${esc(st.book.title || 'Geschichte')}“ – ${st.goal > 1 ? `alle ${st.goal} Kapitel` : 'alles'} gelesen, erzählt und geübt.</p>
+    <a class="btn primary big" href="#read" style="display:block">➕ Neue Geschichte beginnen</a>
+    ${st.book.video ? '' : `<button class="btn small" data-sequel="${st.book.id}" style="margin-top:8px">Fortsetzung mit denselben Personen (${STORY_GOAL} neue Kapitel)</button>`}</div>`;
+}
+// Fortsetzung: Ziel um STORY_GOAL Kapitel erhöhen (Knopf in storyDoneCard, überall per Delegation)
+document.addEventListener('click', e => {
+  const btn = e.target.closest && e.target.closest('[data-sequel]');
+  if (!btn) return;
+  const b = books().find(x => x.id === btn.dataset.sequel);
+  if (!b) return;
+  b.sequelFrom = b.chapters.length; b.goal = b.chapters.length + STORY_GOAL; b.ts = Date.now(); persist();
+  location.hash = `#read/${b.id}~new`;
+});
 function pathCard(p) {
-  const nx = p.next;
+  const nx = p.next, st = p.story;
+  if (!st) return `<div class="card plan" id="path"><b>🏁 Deine Geschichte</b>
+    <p class="small" style="margin:4px 0 0">Eine Geschichte hat ${STORY_GOAL} Kapitel und ein richtiges Ende. Jedes Kapitel: lesen, nacherzählen, üben, 4-3-2. Dein Tempo.</p>
+    <a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ ${esc(nx.title)}</a></div>`;
+  if (st.finished) return `<div class="card plan" id="path"><div class="row between"><b>🏁 ${esc(st.book.title || 'Geschichte')}</b><a class="muted small" href="#read" id="path-books">📚 Geschichten</a></div>
+    <div class="chips" style="margin:6px 0">${chapterDots(st)}</div>${storyDoneCard(st)}</div>`;
   return `<div class="card plan" id="path">
-    <div class="row between"><b>🧭 Deine Lernzeit heute</b><a class="muted small" href="#settings">${goalMin()} Min. ✎</a></div>
-    ${p.pause >= 2 ? `<p class="small" style="margin:4px 0 0">Willkommen zurück nach ${p.pause} Tagen Pause – nichts nachholen, einfach hier weitermachen.</p>` : ''}
-    ${p.steps.map((st, i) => `<a class="plan-step${st.done ? ' done' : ''}" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${st.icon} ${esc(st.title)}</b> <span class="muted small">≈ ${st.min} Min.</span><span class="meta">${esc(st.why)}</span></span><span>›</span></a>${st.key === 'read' ? '<a class="small" id="path-books" href="#read" style="display:block;margin:-4px 0 8px 32px">📚 Andere Geschichte / neue Geschichte</a>' : ''}`).join('')}
-    ${nx ? `<a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${esc(nx.title)}</a>`
-      : '<p style="margin:10px 0 0"><b>✅ Alles geschafft für heute.</b> Wenn du magst: 🚗 Auto-Modus unterwegs oder ein 🎙 Gespräch.</p>'}
-    <p class="muted small" style="margin:8px 0 0">Lesen → selbst sprechen → festigen → flüssig werden. Je etwa ein Viertel der Zeit. Unterwegs: 🚗 Auto-Modus.</p>
+    <div class="row between"><b>🏁 ${esc(st.book.title || 'Deine Geschichte')}</b><span class="small"><b>Kapitel ${st.n} von ${st.goal}</b></span></div>
+    <div class="chips" style="margin:6px 0">${chapterDots(st)}</div>
+    <div class="progress" style="margin:4px 0 2px"><div style="width:${st.pct}%"></div></div>
+    <p class="muted small" style="margin:0 0 6px">${st.pct} % der Geschichte${st.cur ? ` · Kapitel ${st.n}: Schritt ${Math.min(4, st.stepsDone + 1)} von 4` : ''}</p>
+    ${st.steps.map((s, i) => `<a class="plan-step${s.done ? ' done' : ''}" href="${s.href}"><span class="num">${s.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${s.icon} ${esc(s.title)}</b><span class="meta">${esc(s.why)}</span></span><span>›</span></a>`).join('')}
+    ${nx ? `<a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${nx.icon} ${esc(nx.title)}</a>${nx.key === 'write' ? `<p class="muted small" style="margin:4px 0 0">${esc(nx.why)}</p>` : ''}` : ''}
+    ${p.cardStep ? `<a class="small" id="path-due" href="${p.cardStep.href}" style="display:block;margin-top:8px">🃏 Nebenbei: ${esc(p.cardStep.title)} – ${esc(p.cardStep.why)}</a>` : ''}
+    <a class="small" id="path-books" href="#read" style="display:block;margin-top:6px">📚 Andere Geschichte / neue Geschichte</a>
+    <p class="muted small" style="margin:8px 0 0">Kein Tagesziel: mach so viel oder so wenig, wie du magst. Ein Kapitel ist geschafft, wenn alle vier Schritte erledigt sind. Nach Kapitel ${st.goal} ist die Geschichte zu Ende.</p>
   </div>`;
 }
 
@@ -2177,6 +2213,8 @@ function books() {
   state.books.forEach(b => {
     const ok = (b.chapters || []).filter(c => c.sentences && c.sentences.length);
     if (ok.length !== (b.chapters || []).length) { b.chapters = ok.map((c, i) => Object.assign(c, { n: i + 1 })); b.ts = Date.now(); persist(); }
+    // Challenge (24.12.2026): festes Ende. Alte Geschichten: mindestens 5 Kapitel, sonst das nächste wird das Finale
+    if (!b.goal && !b.video) { b.goal = Math.max(STORY_GOAL, b.chapters.length + 1); persist(); }
   });
   return state.books;
 }
@@ -2190,6 +2228,12 @@ async function writeChapter(book) {
   const lookups = last ? (last.lookups || []).slice(0, 15) : [];
   // Zusammenhang (Rückmeldung 22.12.2026: „Kapitel 2 hat mit Kapitel 1 nicht viel zu tun“): ganzes letztes Kapitel + Story-Notizen (Personen, offene Fragen, Plan)
   const lastText = last ? last.sentences.map(x => (x.para ? '\n' : '') + x.t).join(' ').trim() : '';
+  const goal = bookGoal(book), chNo = book.chapters.length + 1;
+  const arc = chNo === 1 ? `Write chapter 1 of ${goal}: introduce 2–3 characters with names and a small goal or mystery for a complete story of exactly ${goal} chapters. Plan it so that chapter ${goal} brings the ending.\n`
+    : book.sequelFrom && chNo === book.sequelFrom + 1 ? `The story ended in chapter ${book.sequelFrom}. Chapter ${chNo} starts a sequel with the same characters: a new small goal or mystery that ends in chapter ${goal}.\n`
+    : chNo >= goal ? `This is chapter ${chNo} of ${goal} – the LAST chapter: resolve the story goal and the main open questions, give the story a satisfying, clear ending. No cliffhanger; end with a warm, closing moment.\n`
+    : chNo === goal - 1 ? `This is chapter ${chNo} of ${goal}: the next chapter is the finale. Build up to the big moment and end with a strong hook.\n`
+    : `This is chapter ${chNo} of ${goal}: move the story clearly forward toward its ending in chapter ${goal}.\n`;
   const style = { A0: 'very short sentences (4–8 words), present tense, only very common words', A1: 'short sentences in the present tense, everyday words', A2: 'simple sentences; present, passato prossimo/simple past, near future', B1: 'natural sentences with common tenses and some idioms', B2: 'natural, fluent prose' }[stage.id];
   // Leeres Kapitel (Rückmeldung 20.12.2026: „neues Kapitel ohne Text“) nicht speichern, einmal neu fragen
   let r, cost = 0;
@@ -2199,7 +2243,7 @@ async function writeChapter(book) {
 Level ${stage.id} (vocabulary-based estimate): ${style}. This chapter: about ${book.len} words.
 The learner should understand about 95 % without help: mostly words they already know, at most about one new word every two sentences; new words must be guessable from context and come back 2–3 times in the chapter.
 Words the learner knows (for orientation): ${known.length ? known.join(', ') : 'almost none'}.
-${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\n${book.bible ? `Story notes (characters, open threads, plan):\n${book.bible}\n` : ''}Full text of the previous chapter ${book.chapters.length}:\n${lastText}\nWrite chapter ${book.chapters.length + 1}: pick up directly where the previous chapter ended – resolve or continue its final hook, same characters, same places, consistent facts. The reader must feel it is the same story.\n` : 'Write chapter 1: introduce 2–3 characters with names and a small goal or mystery that can carry about 8 chapters.\n'}
+${lookups.length ? `Words the learner had to look up in the last chapter – reuse them naturally in this chapter: ${lookups.join(', ')}.\n` : ''}${prev ? `Story so far:\n${prev}\n${book.bible ? `Story notes (characters, open threads, plan):\n${book.bible}\n` : ''}Full text of the previous chapter ${book.chapters.length}:\n${lastText}\nWrite chapter ${book.chapters.length + 1}: pick up directly where the previous chapter ended – resolve or continue its final hook, same characters, same places, consistent facts. The reader must feel it is the same story.\n${arc}` : arc}
 ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a good author of easy readers would – simple, never unnatural. Write it like a real story, not a report (feedback 23.12.2026: chapters felt like a narrator summarising):
 - Start in the middle of a scene: a character speaks within the first 2–3 sentences. No introduction paragraphs that describe people, their age, job or habits ("Lucia is young and intelligent. She works in a bar. Every morning …") – the reader gets to know them through what they say and do, a detail at a time.
 - Tell it in 1–3 concrete scenes that happen in front of the reader (a place, a moment, people doing things) – never summarise ("then they talked about …"), never list habits ("every day he …").
@@ -2208,8 +2252,8 @@ ${settings.teen ? TEEN_RULES + '\n' : ''}Write natural, correct ${lang} as a goo
 - Each character sounds different (one jokes, one is nervous, one is grumpy …) and wants something; there is a small problem, a misunderstanding or a surprise in every chapter.
 - Show feelings through what people say and do, not by naming them.
 - Everyday spoken language the learner can use in real life: greetings, questions, short reactions (${settings.lang === 'it' ? '"Davvero?", "Dai!", "Boh"' : '"Really?", "Come on!", "No idea"'}), but still on the level above.
-- End the chapter with a clear hook: an open question, a surprise or a decision that makes the reader want the next chapter.
-Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "sp" = name of the character whose words are spoken aloud in this sentence ("" if none; put direct speech always in ${settings.lang === 'it' ? '«…»' : '“…”'} quotes, the audiobook reads it in that character's voice), "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "cast" = every character who speaks in the story so far, with "name" exactly as used in "sp" and "g" = gender m/f (keep earlier names: ${JSON.stringify(book.cast || [])}); "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the next 2–3 chapters toward the story goal; "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
+${chNo >= goal ? '- End the story: the problem is solved, the characters get what they wanted (or learn something), the reader feels the story is complete.' : '- End the chapter with a clear hook: an open question, a surprise or a decision that makes the reader want the next chapter.'}
+Return: "book" = a short title for the whole story in ${lang} (keep it if it already exists: ${book.title ? `"${book.title}"` : 'none yet'}); "title" = chapter title in ${lang}; "sentences" = the chapter sentence by sentence in order – "t" one sentence, "de" its natural German translation, "para" = true if it starts a new paragraph, "sp" = name of the character whose words are spoken aloud in this sentence ("" if none; put direct speech always in ${settings.lang === 'it' ? '«…»' : '“…”'} quotes, the audiobook reads it in that character's voice), "words" = "t" split into its words in original order (punctuation attached) each with its German meaning IN THIS SENTENCE (several German words joined with hyphens); ${wordCtxRule()} "summary" = 2–3 German sentences what happened incl. character names (used to write the next chapter); "cast" = every character who speaks in the story so far, with "name" exactly as used in "sp" and "g" = gender m/f (keep earlier names: ${JSON.stringify(book.cast || [])}); "bible" = updated story notes in English for writing the next chapters (max 120 words): characters (name, who they are, 2–3 traits, how they speak), important places and facts, open questions and the hook at the end of this chapter, and a rough plan for the remaining chapters up to the ending in chapter ${goal} (if this is the last chapter: a short note how the story ended); "questions" = 3 multiple-choice questions in German about the content (not grammar), each with 3 short German options, "answer" = index of the correct one, "explain" = one short German sentence pointing to the place in the text.`,
     [{ role: 'user', content: `Write chapter ${book.chapters.length + 1}.` }], READ_SCHEMA, 16000);
   cost += r.cost;
   if (goodChapter(r.data)) break;
@@ -2250,7 +2294,7 @@ views.read = function (root, arg) {
   root.innerHTML = `<h1>📖 Lesen</h1>
     <p class="muted small">Geschichten in Kapiteln, passend zu deinem Wortschatz (Stufe ${talkStage().id}). Einfach lesen – unbekanntes Wort antippen, dann siehst du die Bedeutung. Nachgeschlagene Wörter kommen im nächsten Kapitel wieder vor.</p>
     ${books().slice().reverse().map(b => `<a class="card step" href="#read/${b.id}"><div class="num">📖</div>
-      <div class="grow"><b>${esc(b.title || 'Geschichte')}</b><div class="meta">${esc(b.themeLabel)} · ${b.chapters.length} Kapitel · ${b.chapters.filter(c => c.readTs).length} gelesen</div></div><div>›</div></a>`).join('')}
+      <div class="grow"><b>${esc(b.title || 'Geschichte')}</b><div class="meta">${esc(b.themeLabel)} · ${(() => { const st = storyState(b); return st.finished ? '🏆 geschafft' : `Kapitel ${st.n} von ${st.goal} · ${st.pct} %`; })()}</div></div><div>›</div></a>`).join('')}
     ${talkCfg.key && nCheck ? `<div class="card" id="rd-check"><b>🔍 Karten aus Geschichten prüfen</b>
       <p class="muted small">Manche Wortkarten aus Geschichten sind ungenau übersetzt (z. B. „sai“ = „weiß“ statt „du weißt“). Claude Haiku prüft deine ${nCheck} Karten mit ihrem Satz und korrigiert nur, was falsch ist. Dein Lernstand bleibt. Geschätzt unter 1 Cent.${load('sl.cardcheck.' + settings.lang, null) ? ` Zuletzt geprüft: ${new Date(load('sl.cardcheck.' + settings.lang, null).ts).toLocaleDateString('de-DE')}.` : ''}</p>
       <button class="btn" id="rd-check-go" ${cardCheckBusy ? 'disabled' : ''}>${cardCheckBusy ? '🤖 Claude prüft …' : '🔍 Jetzt prüfen'}</button><div id="rd-check-out"></div></div>` : ''}
@@ -2282,7 +2326,7 @@ views.read = function (root, arg) {
     if (custom) opts.custom = $('#rd-custom', root).value.trim();
     if (custom && !opts.custom) { toast('Bitte Thema eingeben'); return; }
     store();
-    const book = { id: 'b' + uid(), ts: Date.now(), title: '', theme: custom ? opts.custom : themes[opts.theme].it, themeLabel: custom ? opts.custom : themes[opts.theme].l, len: READ_LEN[opts.len].k, chapters: [] };
+    const book = { id: 'b' + uid(), ts: Date.now(), title: '', theme: custom ? opts.custom : themes[opts.theme].it, themeLabel: custom ? opts.custom : themes[opts.theme].l, len: READ_LEN[opts.len].k, goal: STORY_GOAL, chapters: [] };
     readBusy = 'new';
     views.read(root);
     try {
@@ -2474,10 +2518,13 @@ function readBook(root, book) {
   root.innerHTML = `<div class="row between small"><a href="#read">‹ Alle Geschichten</a><a href="#read" id="rd-newstory">➕ Neue Geschichte</a></div>
     <h1>${book.video ? '🎬' : '📖'} ${esc(book.title)}</h1>
     <p class="muted small">${esc(book.themeLabel)}</p>
+    ${(() => { const st = storyState(book); return `<div class="card" id="rd-goal"><div class="row between"><b>🏁 ${st.finished ? 'Geschichte geschafft' : `Kapitel ${st.n} von ${st.goal}`}</b><span class="muted small">${st.pct} %</span></div>
+      <div class="chips" style="margin:6px 0">${chapterDots(st)}</div><div class="progress"><div style="width:${st.pct}%"></div></div>
+      ${st.finished ? storyDoneCard(st) : st.next ? `<a class="btn primary" id="rd-goal-go" href="${st.next.href}" style="display:block;margin-top:8px;text-align:center">▶ Weiter: ${st.next.icon} ${esc(st.next.title)}</a>` : ''}</div>`; })()}
     ${book.video ? ytBox(book) : ''}
     ${book.chapters.map(c => `<a class="card step ${c.readTs ? 'done' : ''}" href="#read/${book.id}~${c.n}"><div class="num">${c.readTs ? '✓' : c.n}</div>
       <div class="grow"><b>${esc(c.title)}</b><div class="meta">${c.sentences.length} Sätze${c.score !== undefined ? ` · Fragen ${c.score}/${c.questions.length}` : ''}${(() => { const w = textStats(chapterSrc(book, c)).w; return w.total ? ` · Wörter ${w.sure}/${w.total} sitzen` : ''; })()}${(c.lookups || []).length ? ` · ${c.lookups.length} nachgeschlagen` : ''}</div></div><div>›</div></a>`).join('')}
-    ${talkCfg.key && !book.video ? `<button class="btn primary big" id="rd-next" ${readBusy ? 'disabled' : ''}>${readBusy === book.id ? '🤖 Claude schreibt …' : `✍️ Kapitel ${book.chapters.length + 1} schreiben`}</button>` : ''}
+    ${talkCfg.key && book.chapters.length < bookGoal(book) ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>${readBusy === book.id ? '🤖 Claude schreibt …' : `✍️ ${book.chapters.length + 1 === bookGoal(book) ? 'Letztes ' : ''}Kapitel ${book.chapters.length + 1} von ${bookGoal(book)} schreiben`}</button>` : ''}
     <button class="btn danger small" id="rd-del" style="margin-top:12px">Nur diese Geschichte löschen</button>`;
   if ($('#rd-next', root)) $('#rd-next', root).onclick = () => nextChapter(root, book);
   $('#rd-del', root).onclick = () => {
@@ -2489,6 +2536,7 @@ function readBook(root, book) {
   };
 }
 async function nextChapter(root, book) {
+  if (book.chapters.length >= bookGoal(book)) { readBook(root, book); return; } // Geschichte hat ihr Ende
   readBusy = book.id;
   readBook(root, book);
   try {
@@ -2667,7 +2715,7 @@ function readChapter(root, book, ch) {
   save('sl.readcur', book.id);
   root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#read" id="rd-all">📚 Alle Geschichten</a></div>
     <h1 style="margin-bottom:4px">${esc(ch.title)}</h1>
-    <p class="muted small">${book.video ? 'Text zum Video' : `Kapitel ${ch.n}`} · Wort antippen für die Bedeutung</p>
+    <p class="muted small">${book.video ? 'Text zum Video' : `Kapitel ${ch.n} von ${bookGoal(book)}${ch.n === bookGoal(book) ? ' (Finale)' : ''}`} · Wort antippen für die Bedeutung</p>
     ${book.video ? ytBox(book, true) : ''}
     <div class="row" style="margin-bottom:8px">
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
@@ -2700,7 +2748,7 @@ function readChapter(root, book, ch) {
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
       <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
       ${ch.retell && ch.retell.fb ? `<div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn primary" href="#read/${book.id}~${ch.n}~again" id="rd-retell-go">🔁 Nochmal nacherzählen</a><a class="btn" href="#read/${book.id}~${ch.n}~flow" id="rd-flow-go">⏱ 4-3-2</a><a class="btn small" href="#read/${book.id}~${ch.n}~retell" id="rd-fb-go">Letzte bessere Fassung</a></div>` : `<a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a>`}</div>
-    ${isLast && talkCfg.key && !book.video ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ Kapitel ${book.chapters.length + 1} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
+    ${isLast && book.chapters.length >= bookGoal(book) ? (storyState(book).finished ? storyDoneCard(storyState(book)) : '<p class="muted small" style="text-align:center">🏆 Das war das letzte Kapitel. Erledige die vier Schritte, dann ist die Geschichte geschafft.</p>') : isLast && talkCfg.key ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ ${book.chapters.length + 1 === bookGoal(book) ? 'Letztes ' : ''}Kapitel ${book.chapters.length + 1} von ${bookGoal(book)} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
   const pop = $('#rd-pop', root);
   const stopRead = () => {
     if (readToken) readToken.stop = true;
@@ -2853,6 +2901,7 @@ function retellView(root, book, ch) {
   if (retellStep.step === 'fb' && r.fb) {
     const fb = r.fb;
     root.innerHTML = `${back}<h1>🗣 Bessere Fassung${(r.tries || 1) > 1 ? ` <span class="muted small">· Versuch ${r.tries}</span>` : ''}</h1>
+      <div class="notice" style="margin-bottom:8px">✅ Schritt „Nacherzählen“ geschafft. Alles hier unten ist Bonus.</div>
       <div class="card"><p>${esc(fb.summary)}</p>${r.cost ? `<p class="muted small">Kosten ${centText(r.cost)}</p>` : ''}</div>
       <div class="card"><b>1. Einmal laut vorlesen</b><p class="muted small">So hörst du dich selbst den richtigen Satz sagen.</p>
         <p class="reader" id="rt-better" style="font-size:18px">${esc(fb.better)}</p>
@@ -2866,7 +2915,7 @@ function retellView(root, book, ch) {
         <button class="btn big" id="rt-again">🔁 Nochmal nacherzählen</button></div>
       <div class="card"><b>3. Flüssig werden: 4-3-2</b><p class="muted small">Erzähl dieselbe Geschichte dreimal: in 4, dann 3, dann 2 Minuten. Nichts Neues lernen – nur flüssiger werden. Kostet nichts.</p>
         <button class="btn primary big" id="rt-432">⏱ 4-3-2 starten</button></div>
-      ${(() => { const p = learningPath(); return p && p.next && p.next.key !== 'flow' ? pathNextLink(book, ch) : ''; })()}`;
+      ${(() => { const o = chapterSteps(book, ch).find(x => !x.done); return o && o.key === 'flow' ? '' : pathNextLink(book, ch); })()}`;
     $('#rt-hear', root).onclick = () => speak(fb.better);
     $$('[data-p]', root).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.p].t); });
     $('#rt-432', root).onclick = () => { retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); };
@@ -2877,20 +2926,31 @@ function retellView(root, book, ch) {
   const kw = retellKeywords(ch);
   root.innerHTML = `${back}<h1>🗣 Nacherzählen</h1>
     ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung – du kannst tippen. Zum Sprechen Chrome (Android/PC) oder Safari (iPhone) nutzen.</div>' : ''}
-    <div class="card"><p>Erzähl <b>auf ${lang}</b>, was in „${esc(ch.title)}“ passiert ist – in kurzen, einfachen Sätzen. Fehler sind egal, Pausen auch.</p>
+    <div class="card"><p>Erzähl <b>auf ${lang}</b>, was in „${esc(ch.title)}“ passiert ist – in kurzen, einfachen Sätzen. Fehler sind egal, Pausen auch. <b>3 kurze Sätze reichen</b> – alles Weitere ist Bonus.</p>
       ${kw.length ? `<div class="small" style="margin-top:6px"><b>Stichwörter</b> <span class="muted">(in der Reihenfolge der Geschichte)</span></div>
       <div class="chips" id="rt-kw" style="margin:6px 0">${kw.map(w => `<span class="chip" title="${esc(w.de)}"><b>${esc(w.t)}</b> <span class="muted">${esc(w.de)}</span></span>`).join('')}</div>` : ''}
       <p class="muted small">Fehlt dir ein Wort? Tippe „🇩🇪 Wort fehlt“ und sag es auf Deutsch – danach geht es auf ${lang} weiter. Claude setzt dir das richtige Wort ein. Fertig? „✓ Fertig“.</p></div>
     ${SR ? `<div class="row"><button class="btn primary big grow" id="rt-mic" style="padding:18px;font-size:20px">🎙 Erzählen</button><button class="btn big" id="rt-de" style="padding:18px">🇩🇪 Wort fehlt</button></div>` : ''}
+    <div class="card" id="rt-goal" style="margin-top:8px"></div>
     <textarea id="rt-text" rows="5" placeholder="Hier erscheint, was du sagst (oder tippen) …" style="margin-top:8px">${esc(r.draft || '')}</textarea>
     <button class="btn primary big" id="rt-check" style="margin-top:8px" ${retellBusy ? 'disabled' : ''}>${retellBusy ? '🤖 Claude verbessert …' : talkCfg.key ? '📝 Verbessern lassen' : '⏱ Weiter zu 4-3-2'}</button>
     <p class="muted small">${talkCfg.key ? 'Claude Haiku 5.5, geschätzt unter 1 Cent. ' : 'Ohne Claude-Schlüssel gibt es keine Korrektur – 4-3-2 geht trotzdem. '}</p>`;
   const ta = $('#rt-text', root);
-  ta.oninput = () => { r.draft = ta.value; };
+  // Ziel-Anzeige: 3 kurze Sätze ≈ RETELL_MIN_WORDS Wörter (Spracherkennung setzt kaum Punkte, darum Wörter zählen)
+  const goalBox = $('#rt-goal', root);
+  const showGoal = () => {
+    const n = wordCount(ta.value.replace(/\[DE:[^\]]*\]/g, ' x '));
+    const ok = n >= RETELL_MIN_WORDS;
+    goalBox.innerHTML = ok ? `<b>🎉 Geschafft!</b> <span class="small">3 Sätze sind erzählt. Du darfst jetzt aufhören und „Verbessern lassen“ drücken – alles Weitere ist Bonus.</span>`
+      : `<div class="row between small"><b>🎯 Ziel: 3 kurze Sätze</b><span>${n} / ${RETELL_MIN_WORDS} Wörter</span></div><div class="progress" style="margin-top:6px"><div style="width:${Math.round(n / RETELL_MIN_WORDS * 100)}%"></div></div>`;
+    goalBox.classList.toggle('done', ok);
+  };
+  showGoal();
+  ta.oninput = () => { r.draft = ta.value; showGoal(); };
   const itBtn = $('#rt-mic', root), deBtn = $('#rt-de', root);
   if (itBtn) micToggle(itBtn, '🎙 Weiter erzählen', text => {
-    ta.value = (r.draft ? r.draft + ' ' : '') + text; r.draft = ta.value; persist();
-  }, live => { ta.value = (r.draft ? r.draft + ' ' : '') + (live || ''); });
+    ta.value = (r.draft ? r.draft + ' ' : '') + text; r.draft = ta.value; persist(); showGoal();
+  }, live => { ta.value = (r.draft ? r.draft + ' ' : '') + (live || ''); showGoal(); });
   // Deutsch-Lücke: laufende Aufnahme in der Zielsprache beenden (Text bleibt), deutsch hören, danach weiter in der Zielsprache
   if (deBtn) deBtn.onclick = async () => {
     if (activeDictation && activeDictation.btn === deBtn) { activeDictation.stop(); return; }
@@ -2920,13 +2980,13 @@ function retellView(root, book, ch) {
   $('#rt-check', root).onclick = async () => {
     cancelDictation();
     const said = ta.value.trim();
-    if (!talkCfg.key) { retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); return; }
+    if (!talkCfg.key) { if (said) { r.ok = Date.now(); persist(); } retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); return; }
     if (!said) { toast('Erst erzählen'); return; }
     if (retellBusy) return;
     retellBusy = true; route();
     try {
       const fb = await retellCorrect(book, ch, said);
-      r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now(); r.tries = (r.tries || 0) + 1;
+      r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now(); r.tries = (r.tries || 0) + 1; r.ok = r.ok || Date.now();
       retellToIsland(fb.data.sentences);
       dayLog().retells = (dayLog().retells || 0) + 1;
       addXP(5);

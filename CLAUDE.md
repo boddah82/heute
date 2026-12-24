@@ -80,6 +80,8 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 
 - 24.12.2026: 🎬 Geschichte mit Video (Test, unter 📖 Lesen): YouTube-Video in der App ansehen (youtube-nocookie, Sprungknöpfe zu den Video-Teilen), Text des Videos selbst einfügen (Transkript, bleibt nur im Browser, nicht im Repo), Claude macht daraus einen Lesetext mit Sätzen, Wörtern, 3 Fragen (geschätzt einmalig 10–20 Cent). Wird ein normales Buch mit `book.video` und genau 1 Kapitel: Lesen, Karten, Nacherzählen, 4-3-2 wie gewohnt, kein „Kapitel schreiben“. Vorschlag: „Luigi e il signor Mario“ (Epic Italian Journey, A1–A2, 7 Min.), Liste `VIDEO_STORIES` in app.js; eigener YouTube-Link geht auch. Seit 24.12. Ein-Tipp-Link `#vtext/<ID>.<Text base64url>` (Transkript ließ sich am Handy nicht kopieren): Claude holt das Transkript (vidIQ), baut den Link mit `node lernen/tools/video-link.js <ID> <datei>` und schickt ihn privat; Text steht nur in der Adresse, App bereinigt sie und startet die Aufbereitung sofort.
 
+- 24.12.2026: Kapitel passen zusammen (Rückmeldung: Kapitel 2 hatte nichts mit Kapitel 1 zu tun): Knopf „🔄 Neu schreiben“ oben im letzten Kapitel (`rewriteLast()`, setzt Story-Notizen auf den Stand davor zurück, bei Fehler bleibt das alte Kapitel); Claude legt einen Plan für alle Kapitel an (`book.plan`) und folgt ihm; Anschluss-Satz auf Deutsch oben im Kapitel (`ch.link`). Ursache des fremden Kapitels unbekannt (Code gab Kapitel 1 schon mit).
+
 ## 7. Offene Punkte
 - 🎬 Video-Geschichte (Test 53) nur simuliert: Einbetten des Videos am Handy, Transkript kopieren am Handy und Qualität der Claude-Aufbereitung unbestätigt. Wortschatz-Passung wird erst nach dem Anlegen angezeigt (Wörter x/y sitzen). Ricky entscheidet nach dem Test, ob weitere Videos dazukommen.
 - Stumme Stimme im Auto-Modus (11.12.2026): Ursache am Handy nicht bewiesen (Vermutung: Browser-Stimme hängt), Fix nur simuliert getestet. Kommt die Meldung oft, Karten ebenfalls auf Audiodateien umstellen.
@@ -97,6 +99,8 @@ Erst diese Datei lesen. Details nur bei Bedarf (Tabelle „Wo steht was?“).
 - Klemmende Sätze (Test 35) und automatisches Teilen nur simuliert getestet.
 - Auto-Modus nur simuliert getestet (Test 34); Erkennung bei Fahrgeräusch/Bluetooth unbekannt. „Verstehen“-Karten (`r:`) seit #58 dabei.
 - Weitere Ideen aus dem Video (nicht gebaut): Vorlage-Insel „Kennenlernen“ als Frage-Antwort-Paare, Zähler „sichere Sätze“.
+- Test 51 (Schlüssel-QR) scheitert seit 24.12. auch auf main (QR-Bild nicht sichtbar), nicht untersucht.
+- Kapitel neu schreiben / Plan / Anschluss-Satz (24.12., Test 55) nur simuliert getestet.
 - Rhetorik-Ideen (nicht gebaut): Einwand-Rollenspiel, Ausdruck-Karteikarten, Sync, Kamera in Stufe „Frei“, Shorts aus langem Skript.
 - Google-Stimme für Wörter/Sätze (Test 52) nur simuliert; Ladezeit am Handy, Bluetooth im Auto-Modus und Klang einzelner Wörter unbestätigt.
 - Schlüssel-QR (Test 51) nur simuliert: Code im Test mit QR-Leser gelesen, echter Handy-Scan unbestätigt.

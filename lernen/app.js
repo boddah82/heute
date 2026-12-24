@@ -1515,9 +1515,8 @@ views.home = function (root) {
     ${path ? pathCard(path) : ''}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     <div class="card">
-      <div class="row between"><b>${total} / ${goalMin()} Minuten</b><span class="muted small">🔥 ${streakInfo().days} Tage in Folge · 🃏 ${streakInfo().jokersLeft} Joker</span></div>
-      <div class="progress" style="margin-top:8px"><div style="width:${Math.min(100, total / goalMin() * 100)}%"></div></div>
-      <a href="#awards" class="row between" style="margin-top:10px;text-decoration:none;color:var(--text)"><span>⭐ <b>${totalXP()}</b> Punkte · ${rankOf(totalXP()).cur.name}</span><span class="muted small">🏅 ${Object.keys(state.badges || {}).length} Abzeichen ›</span></a>
+      <!-- 24.12.2026: Minutenbalken + 🔥-Serie ausgeblendet (Ricky: kein Tagesbezug). Daten (state.log, streakInfo) bleiben gespeichert. -->
+      <a href="#awards" class="row between" style="text-decoration:none;color:var(--text)"><span>⭐ <b>${totalXP()}</b> Punkte · ${rankOf(totalXP()).cur.name}</span><span class="muted small">🏅 ${Object.keys(state.badges || {}).length} Abzeichen ›</span></a>
       <a href="#week" class="small">📅 Wochenrückblick</a>
     </div>
     ${(() => {

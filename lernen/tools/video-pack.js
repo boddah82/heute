@@ -5,7 +5,7 @@
 // Quelltexte und Schlüssel liegen NICHT im Repo (fremde Rechte), sondern privat im Projekt.
 //
 // Format einer Quelldatei: Kopfzeilen „#feld wert“ (title, channel, level, min, about, parts „s Label | s Label“,
-// summary, cast „Name:m Name:f“, q „Frage | richtig | falsch | falsch | 0 | Erklärung“, ctx „wort = Erklärung“),
+// start/end = Sekunden des ersten italienischen Durchgangs (ohne englisches Intro/Werbung), summary, cast „Name:m Name:f“, q „Frage | richtig | falsch | falsch | 0 | Erklärung“, ctx „wort = Erklärung“),
 // dann ein Satz pro Zeile: [P ][@Sprecher ]wort|bedeutung wort|bedeutung^ctx-schlüssel … = deutscher Satz
 // (P = neuer Absatz; ctx gilt für jedes gleiche Wort, mit ^schlüssel nur für dieses eine).
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -40,7 +40,7 @@ function parse(src, id) {
   const questions = h.q.map(q => { const p = q.split(' | '); return { q: p[0], options: p.slice(1, 4), answer: Number(p[4]), explain: p[5] || '' }; });
   const cast = (h.cast || '').split(/\s+/).filter(Boolean).map(c => { const [name, g] = c.split(':'); return { name, g: g === 'm' ? 'm' : 'f' }; });
   const parts = (h.parts || '').split(' | ').filter(Boolean).map(x => { const m = x.match(/^(\d+)\s+(.+)$/); return { s: Number(m[1]), l: m[2] }; });
-  const meta = { id, lang: h.lang || 'it', title: h.title, channel: h.channel || '', level: h.level || '', min: Number(h.min) || 0, about: h.about || '', parts };
+  const meta = { id, lang: h.lang || 'it', title: h.title, channel: h.channel || '', level: h.level || '', min: Number(h.min) || 0, about: h.about || '', parts, start: Number(h.start) || 0, end: Number(h.end) || 0 };
   return { meta, body: { title: h.title, summary: h.summary || '', cast, questions, sentences } };
 }
 const out = fs.readdirSync(dir).filter(f => /^[\w-]{11}\.txt$/.test(f)).sort().map(f => {

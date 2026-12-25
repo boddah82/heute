@@ -3,7 +3,9 @@
 #level A1
 #min 2
 #about Selbst geschriebene Testgeschichte.
-#parts 0 Anfang | 60 Ende
+#parts 3 Anfang | 60 Ende
+#start 3
+#end 50
 #summary Ein Kater schaut den Mond an.
 #cast Micio:m
 #q Was schaut der Kater an? | Den Mond | Die Sonne | Den Hund | 0 | „guarda la luna“.

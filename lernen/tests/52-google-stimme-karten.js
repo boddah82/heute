@@ -29,6 +29,7 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
     const errs = [];
     p.on('pageerror', e => errs.push(e.message));
     await p.addInitScript(({ script, seed, gkey }) => {
+    localStorage.setItem('sl.settings', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('sl.settings') || '{}'), { driveNew: false }))); // ohne neue Wörter (eigener Test 56)
       window.__said = []; window.__played = [];
       window.SpeechSynthesisUtterance = function (t) { this.text = t; };
       Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {

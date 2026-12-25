@@ -20,6 +20,7 @@ async function setup(b, speech) {
     route.fulfill({ status: 200, headers: H, body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(PARTS) }], stop_reason: 'end_turn', usage: { input_tokens: 100, output_tokens: 100 } }) });
   });
   if (speech) await ctx.addInitScript(script => {
+    localStorage.setItem('sl.settings', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('sl.settings') || '{}'), { driveNew: false }))); // ohne neue Wörter (eigener Test 56)
     window.__said = [];
     window.SpeechSynthesisUtterance = function (t) { this.text = t; };
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {

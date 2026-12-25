@@ -1546,7 +1546,7 @@ ${talkLocked() ? '' : `    <a class="card step" href="#talk">
       <div>›</div></a>`}
     <a class="card step" href="#drive">
       <div class="num">🚗</div>
-      <div class="grow"><b>Auto-Modus</b><div class="meta">${(() => { const n = Math.min(dueW, wordBudget()) + dueS + hearQueue().length; return n ? `${n} Karten (Wörter, Sätze, Verstehen) – nur per Sprache` : 'nichts fällig'; })()}</div></div>
+      <div class="grow"><b>Auto-Modus</b><div class="meta">${(() => { const n = Math.min(dueW, wordBudget()) + dueS + hearQueue().length; const nn = settings.driveNew === false ? 0 : Math.min(newWordsLeft(), newWordPool().pool.length); return n ? `${n} Karten${nn ? ` + ${nn} neue Wörter` : ''} – nur per Sprache` : nn ? `${nn} neue Wörter – nur per Sprache` : 'nichts fällig'; })()}</div></div>
       <div>›</div></a>
     ${dialoge().length ? `<a class="card step" href="#dialog">
       <div class="num">🗣️</div>
@@ -1610,9 +1610,12 @@ views.vocab = function (root, arg) {
     const due = dueIds(isWordId);
     const extra = vocabExtra; vocabExtra = false;
     const budget = wordBudget();
-    const fresh = newWordPool().pool.slice(0, extra ? Math.round(settings.bite * NEW_SHARE) : newWordsLeft()).map(w => w.id);
-    const ids = mixNew(due.slice(0, extra ? Math.round(settings.bite * (1 - NEW_SHARE)) : budget), fresh);
+    // Freiwilliges Häppchen: ≈ 70 % Fälliges, Rest neu – ist kaum etwas fällig, füllen neue Wörter das Häppchen auf
+    const dueN = extra ? Math.min(due.length, Math.round(settings.bite * (1 - NEW_SHARE))) : budget;
+    const fresh = newWordPool().pool.slice(0, extra ? settings.bite - dueN : newWordsLeft()).map(w => w.id);
+    const ids = mixNew(due.slice(0, dueN), fresh);
     const l = dayLog();
+    if (extra) { l.extraNew = (l.extraNew || 0) + Math.max(0, fresh.length - newWordsLeft()); persist(); }
     recallSession(pane, ids, {
       big: 'target',
       bite: settings.bite,
@@ -1623,7 +1626,8 @@ views.vocab = function (root, arg) {
       doneExtra: () => {
         const rest = dueIds(isWordId).length;
         const hear = hearQueue().length;
-        return (rest ? `<div class="card"><p class="muted small">Weitere Wörter kommen in den nächsten Tagen dran.</p><button class="btn" onclick="vocabExtra = true; views.vocab($('#view'), 'recall')">Freiwillig: noch ein Häppchen</button></div>` : '')
+        const open = newWordPool().pool.length;
+        return (rest || open ? `<div class="card"><p class="muted small">${rest ? 'Weitere Wörter kommen in den nächsten Tagen dran.' : 'Alles Fällige geschafft.'} Lust auf mehr? Jedes freiwillige Häppchen bringt ${rest ? 'etwa ein Drittel' : 'nur'} neue Wörter.</p><button class="btn" onclick="vocabExtra = true; views.vocab($('#view'), 'recall')">Freiwillig: noch ein Häppchen mit neuen Wörtern</button></div>` : '')
           + (hear ? `<a class="btn big" href="#vocab/hear">Weiter: ${hear} Wörter verstehen (hören)</a>` : '');
       },
       correct: correctWord,
@@ -3630,16 +3634,16 @@ views.review = function (root) {
 // (wird nicht ausgewertet) → Lösung vorlesen → „richtig“/„falsch“ (auch „gewusst“/„schwer“/„nochmal“/„leicht“) sagen.
 // Ohne erkannte Bewertung: tiefer Ton, Karte kommt einmal am Ende der Runde wieder und bleibt sonst fällig.
 // Rückmeldung nur als kurzer Ton statt Ansage. „Pause“, „weiter“, „Stopp“ jederzeit.
-const DRIVE_ANSWER_MS = 7500; // Sätze
-const DRIVE_RATE_MS = 7000; // ab dem Doppelpiep gezählt (wie AI-Tutor)
+// Zeitfenster zählen ab dem Piep (nicht ab dem Mikro-Start): so lange hat man Zeit, mit dem Sprechen anzufangen.
+// Wer schon spricht, wird nicht abgeschnitten (onspeechstart verlängert). Wunsch Ricky 25.12.2026: Piep, dann 3 Sekunden.
+const DRIVE_ANSWER_MS = 3000;
+const DRIVE_RATE_MS = 4000;
+const DRIVE_BT_LAG = 500; // Bluetooth (Autoradio) spielt den Piep verspätet ab – so viel kommt aufs Fenster drauf
+const DRIVE_TALK_MAX = 15000; // höchstens so lange nach Sprechbeginn
 const DRIVE_SETTLE_MS = 1250; // Nachdenkpause beim Antworten (Sätze)
 const DRIVE_WORD_SETTLE_MS = 700;
 // Wartezeit auf die Antwort nach Länge: Einzelwort ca. 3 s, Sätze wie bisher
-function driveAnswerMs(text, isSentence) {
-  if (isSentence) return DRIVE_ANSWER_MS;
-  const n = String(text || '').trim().split(/\s+/).filter(Boolean).length || 1;
-  return Math.min(5000, 2200 + 800 * n);
-}
+function driveAnswerMs() { return DRIVE_ANSWER_MS; }
 let driveRun = null; // { stop, paused, abort, wake }
 
 // Verneinung zuerst prüfen: „nicht gewusst“ enthält „gewusst“
@@ -3795,11 +3799,19 @@ async function driveClip(path, rate) {
 function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, signal = null) {
   if (!SR || !driveRun) return Promise.resolve('');
   return new Promise(resolve => {
-    const extra = signal ? 1000 : 0; // Puffer für den Mikro-Start
-    const deadline = Date.now() + maxMs + extra;
-    let done = false, rec = null, got = [], settle = null, recOn = false, released = null, interim = '';
+    const extra = signal ? 1000 + DRIVE_BT_LAG : 0; // Puffer für den Mikro-Start, bis der Piep kommt
+    let deadline = Date.now() + maxMs + extra;
+    let done = false, rec = null, got = [], settle = null, recOn = false, released = null, interim = '', talking = false, base = 0;
     let beeped = !signal;
-    const signalNow = () => { if (!beeped && !done) { beeped = true; driveBeep(signal); } };
+    // Fenster neu stellen: ab jetzt ms (Piep → Antwortzeit, Sprechbeginn → bis fertig gesprochen)
+    const setWin = ms => {
+      if (done) return;
+      clearTimeout(timer);
+      deadline = Date.now() + ms;
+      timer = setTimeout(() => finish(got.concat(interim ? [interim] : []).join(alts ? ' | ' : ' ')), ms);
+    };
+    const signalNow = () => { if (!beeped && !done) { beeped = true; driveBeep(signal); if (!talking) base = Date.now() + maxMs + DRIVE_BT_LAG; setWin(maxMs + DRIVE_BT_LAG); } };
+    const talk = () => { if (!talking && !done) { talking = true; setWin(DRIVE_TALK_MAX); } };
     const beepFallback = setTimeout(signalNow, 1000); // falls onaudiostart nicht kommt
     const finish = t => {
       if (done) return;
@@ -3816,7 +3828,7 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
       setTimeout(go, 600);
       try { rec.abort(); } catch (e) { go(); }
     };
-    const timer = setTimeout(() => finish(got.join(' ')), maxMs + extra);
+    let timer = setTimeout(() => finish(got.join(' ')), maxMs + extra);
     driveRun.abort = () => finish('');
     const start = () => {
       if (done) return;
@@ -3826,7 +3838,9 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
       rec.interimResults = alts; // Bewertung: Zwischenergebnisse nutzen, Android liefert kurze Wörter manchmal nie als Endergebnis
       if (alts) rec.maxAlternatives = 5;
       rec.onaudiostart = signalNow;
+      rec.onspeechstart = () => { if (beeped) talk(); };
       rec.onresult = e => {
+        if (beeped) talk();
         const res0 = e.results[0];
         const first = ((res0 && res0[0].transcript) || '').trim();
         if (!first) return;
@@ -3860,6 +3874,8 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
       rec.onend = () => {
         recOn = false;
         if (done) { released && released(); return; }
+        // Sprechbeginn war nur Geräusch (nichts erkannt): zurück aufs normale Fenster ab dem Piep
+        if (talking && !got.length && !interim && base) { talking = false; setWin(Math.max(800, base - Date.now())); }
         if (interim) { got.push(interim); interim = ''; if (alts) { finish(got.join(' | ')); return; } }
         if (Date.now() < deadline - 500) setTimeout(start, 150); else finish(got.join(' '));
       };
@@ -3895,7 +3911,9 @@ function driveStop() {
   listening = false;
   stopSpeech();
 }
-// Wie die normale Abfrage: Wörter mit Tagesportion, Sätze ohne „Später“, Teile vor dem ganzen Satz – nur Fälliges, nichts Neues
+// Wie die normale Abfrage: Wörter mit Tagesportion, Sätze ohne „Später“, Teile vor dem ganzen Satz.
+// Neue Wörter wie in der normalen Abfrage eingestreut (etwa jede 3.–4. Karte, Tagesportion); ist alles Fällige geschafft,
+// macht der Auto-Modus mit weiteren neuen Wörtern weiter (driveMoreNew).
 // Heute schon in der normalen Abfrage dran (egal welche Bewertung) → im Auto-Modus heute nicht nochmal.
 // Bei „Verstehen“-Karten zählt auch das Wort selbst (sonst klingt es wie dieselbe Karte nochmal).
 function seenToday(id) { const c = state.srs[id]; return !!(c && c.seen === today()); }
@@ -3912,11 +3930,21 @@ function driveDue() {
   }
   // „Verstehen“-Karten (r:, Zielsprache → Deutsch) wie im Tab „Verstehen“ samt Tageslimits, gleichmäßig eingestreut
   const hear = hearQueue().filter(id => !seenToday(id) && !seenToday(id.slice(2)));
-  if (!out.length) return hear;
-  const mixed = [], step = out.length / (hear.length + 1);
-  let h = 0;
-  out.forEach((id, k) => { mixed.push(id); while (h < hear.length && k + 1 >= step * (h + 1)) mixed.push(hear[h++]); });
-  return mixed.concat(hear.slice(h));
+  let mixed = hear;
+  if (out.length) {
+    mixed = [];
+    const step = out.length / (hear.length + 1);
+    let h = 0;
+    out.forEach((id, k) => { mixed.push(id); while (h < hear.length && k + 1 >= step * (h + 1)) mixed.push(hear[h++]); });
+    mixed = mixed.concat(hear.slice(h));
+  }
+  return settings.driveNew === false ? mixed : mixNew(mixed, driveNewWords(newWordsLeft()));
+}
+const DRIVE_MORE_NEW = 5; // so viele neue Wörter auf einmal, wenn nichts mehr fällig ist
+// Neue Wörter für den Auto-Modus (wie unter Wörter → Neu); skip = schon in dieser Runde dabei
+function driveNewWords(n, skip) {
+  if (n <= 0) return [];
+  return newWordPool().pool.filter(w => w.t && w.d && !(skip && skip.has(w.id))).slice(0, n).map(w => w.id);
 }
 // Vorne nur die Bedeutung (ohne Grundform), Zahlen ausgeschrieben – wie auf der Karte
 function driveItem(id) {
@@ -3938,7 +3966,8 @@ function driveItem(id) {
 
 views.drive = function (root) {
   const due = driveDue();
-  const nW = due.filter(isWordId).length, nH = due.filter(id => id.startsWith('r:')).length, nS = due.length - nW - nH;
+  const nN = due.filter(id => isWordId(id) && !state.srs[id]).length;
+  const nW = due.filter(isWordId).length - nN, nH = due.filter(id => id.startsWith('r:')).length, nS = due.length - nW - nN - nH;
   const lname = LANGS[settings.lang].name;
   if (!SR) {
     root.innerHTML = `<h1>🚗 Auto-Modus</h1><div class="notice warn">Dieser Browser hat keine Spracherkennung. Auf dem Handy Chrome verwenden.</div>`;
@@ -3949,14 +3978,15 @@ views.drive = function (root) {
     ${dialoge().length ? '<div class="seg"><button class="on">🧠 Karten</button><button data-go="#dialog">🗣️ Gespräche</button></div>' : ''}
     ${voiceNotice()}
     <div class="drive">
-      <div class="row between muted small" id="dv-stats"><span>${nW} Wörter · ${nS} Sätze · ${nH} verstehen</span><span></span></div>
+      <div class="row between muted small" id="dv-stats"><span>${nW} Wörter · ${nS} Sätze · ${nH} verstehen${nN ? ` · ${nN} neu` : ''}</span><span></span></div>
       <div class="drive-main">
-        <div id="dv-phase" class="drive-phase">${due.length ? `${due.length} Wiederholungen` : 'Nichts fällig'}</div>
+        <div id="dv-phase" class="drive-phase">${due.length ? `${due.length - nN} Wiederholungen${nN ? ` + ${nN} neue Wörter` : ''}` : 'Nichts fällig, keine neuen Wörter mehr'}</div>
         <div id="dv-text" class="drive-text"></div>
         <div id="dv-heard" class="muted small"></div>
         <div id="dv-err" class="notice warn" role="alert" hidden></div>
-        ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, nach dem Piep antwortest du laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor, nach dem Doppelpiep sagst du „richtig“, „teilweise“ oder „falsch“ (auch „gewusst“, „nochmal“, „schwer“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Danach: heller Ton = richtig, zwei tiefe Töne = kommt nochmal, langer tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). Was du heute schon normal geübt hast, kommt hier heute nicht nochmal. „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Keine neuen Wörter oder Sätze. Braucht Internet für die Spracherkennung.</p>` : ''}
+        ${due.length ? `<p class="muted small" id="dv-help">Vor der Fahrt starten, Handy in die Halterung, Display bleibt an. Ich sage es auf Deutsch, nach dem Piep antwortest du laut auf ${lname} – bei „Verstehen“-Karten umgekehrt: ich sage es auf ${lname}, du sagst, was es heißt. Dann lese ich die Lösung vor, nach dem Doppelpiep sagst du „richtig“, „teilweise“ oder „falsch“ (auch „gewusst“, „nochmal“, „schwer“, „leicht“) – „später“ stellt eine Karte 3 Tage zurück. Klemmt ein Satz (2× falsch), kommen erst seine Wörter. Danach: heller Ton = richtig, zwei tiefe Töne = kommt nochmal, langer tiefer Ton = nicht verstanden (Karte kommt am Ende nochmal). Was du heute schon normal geübt hast, kommt hier heute nicht nochmal. „Pause“, „weiter“ und „Stopp“ gehen jederzeit. Neue Wörter kommen dazwischen: Ich sage sie dir erst vor, du sprichst nach, ein paar Karten später frage ich sie ab. Ist alles Fällige geschafft, geht es mit neuen Wörtern weiter, bis du „Stopp“ sagst. Braucht Internet für die Spracherkennung.</p>` : ''}
       </div>
+      <label class="small" id="dv-newopt"><input type="checkbox" id="dv-new" ${settings.driveNew === false ? '' : 'checked'}> Neue Wörter dazunehmen (auch wenn nichts mehr fällig ist)</label>
       <div class="row" id="dv-rate" hidden style="margin-bottom:8px">
         <button class="btn drive-btn grow" data-r="0">Falsch</button>
         <button class="btn drive-btn grow" data-r="1">Teils</button>
@@ -3969,6 +3999,7 @@ views.drive = function (root) {
       </div>
     </div>`;
   bindGo(root);
+  $('#dv-new', root).onchange = e => { settings.driveNew = e.target.checked; saveSettings(); views.drive(root); };
   if (!due.length) return;
 
   const stats = { ok: 0, again: 0, skipped: 0 };
@@ -3992,6 +4023,7 @@ views.drive = function (root) {
     listening = true; // Zeit zählt auch ohne Antippen
     $('#dv-start', root).hidden = true;
     $('#dv-help', root).hidden = true;
+    $('#dv-newopt', root).hidden = true;
     $('#dv-pause', root).hidden = false;
     $('#dv-end', root).hidden = false;
     $('#dv-pause', root).onclick = () => { run.paused = !run.paused; run.abort && run.abort(); };
@@ -4008,9 +4040,24 @@ views.drive = function (root) {
     const alive = () => driveRun === run && !run.stop;
     const broken = () => !alive() || run.paused;
     paintStats(queue.length);
-    await driveSay(`Auto-Modus. ${queue.length} Wiederholungen. Nach dem Piep antwortest du laut. Nach dem Doppelpiep sag richtig, teilweise oder falsch. Mit Pause hältst du an, mit Stopp hörst du auf.`, true);
+    const introduced = new Set(); // neue Wörter, die schon vorgesagt wurden
+    // Keine Erklärung mehr vorweg (Ricky kennt den Ablauf, sie kostete eine halbe Minute) – steht als Text auf dem Bildschirm
+    await driveSay(`${queue.length} Karten.`, true);
 
-    while (queue.length && alive()) {
+    while (alive()) {
+      if (!queue.length) {
+        // Alles Fällige geschafft: mit neuen Wörtern weitermachen, bis „Stopp“
+        const more = settings.driveNew === false ? [] : driveNewWords(DRIVE_MORE_NEW, introduced);
+        if (!more.length) break;
+        const l = dayLog();
+        l.extraNew = (l.extraNew || 0) + Math.max(0, more.length - newWordsLeft());
+        persist();
+        queue.push(...more);
+        paintStats(queue.length);
+        paint('Neue Wörter', `Nichts mehr fällig – weiter mit ${more.length} neuen Wörtern`);
+        await driveSay(`Nichts mehr fällig. Weiter mit ${more.length} neuen Wörtern.`, true);
+        continue;
+      }
       if (run.paused) {
         paint('Pausiert – sag „weiter“', '', 'warn');
         $('#dv-pause', root).textContent = 'Weiter';
@@ -4028,6 +4075,26 @@ views.drive = function (root) {
       if (!it) { queue.shift(); continue; }
       activeStep = isWordId(id) || it.rev ? 'vocab' : 'review';
       const isNew = !state.srs[id];
+      if (isNew && isWordId(id) && !it.rev && !introduced.has(id)) {
+        // Neues Wort erst vorsagen und nachsprechen lassen (keine Bewertung), ein paar Karten später abfragen
+        introduced.add(id);
+        paint('Neues Wort', `${it.d} – ${it.t}`);
+        await driveSay(`Neues Wort. ${it.d}.`, true);
+        if (broken()) continue;
+        await driveSay(it.t, false);
+        if (broken()) continue;
+        paint('Sprich nach', `${it.d} – ${it.t}`, 'live');
+        const rep = await driveHear(driveAnswerMs(it.t, false), langCode(), heard, DRIVE_WORD_SETTLE_MS, true, false, 'answer');
+        const cn = driveParseCommand(rep, true);
+        if (cn === 'stop') run.stop = true;
+        if (cn === 'pause') run.paused = true;
+        if (broken()) continue;
+        await driveSay(it.t, false);
+        queue.shift();
+        queue.splice(Math.min(LEARN_GAP, queue.length), 0, id);
+        paintStats(queue.length);
+        continue;
+      }
       steps.begin(id);
       // Frage und Lösung je Richtung: normal Deutsch → Zielsprache, „Verstehen“ umgekehrt
       const q = it.rev ? { label: lname, text: it.t, de: false } : { label: 'Deutsch', text: it.d, de: true };
@@ -4104,7 +4171,7 @@ views.drive = function (root) {
     paint(finished ? 'Fertig' : 'Beendet', `${stats.ok} gewusst · ${stats.again} nochmal${stats.skipped ? ` · ${stats.skipped} ohne Bewertung` : ''}${stats.later ? ` · ${stats.later} später` : ''}`);
     $('#dv-pause', root).hidden = true;
     $('#dv-end', root).hidden = true;
-    if (!noVoice) speak(finished ? 'Alle fälligen Wiederholungen geschafft.' : 'Auto-Modus beendet.', { lang: 'de' });
+    if (!noVoice) speak(finished ? (settings.driveNew === false ? 'Alle fälligen Wiederholungen geschafft.' : 'Alles geschafft, auch die neuen Wörter.') : 'Auto-Modus beendet.', { lang: 'de' });
   };
 };
 
@@ -5698,7 +5765,7 @@ function textQueue(tx, sents) {
     const ids = lines.map(l => (sentenceKnown(l.t) || {}).id);
     const due = ids.filter(id => id && state.srs[id] && state.srs[id].due <= t).slice(0, REVIEW_CAP);
     const fresh = lines.filter((l, k) => !(ids[k] && state.srs[ids[k]])).slice(0, Math.min(TEXT_NEW_S, room)).map(l => lineToIsland(tx, l));
-    return withParts(due.concat(fresh));
+    return withParts(mixNew(due, fresh));
   }
   const key = id => settings.cardRev ? 'r:' + id : id;
   const items = textWordItems(tx);
@@ -5708,7 +5775,7 @@ function textQueue(tx, sents) {
     if (!x.id) { x.id = 'u:' + uid(); state.words.push({ id: x.id, t: x.t, d: wordMeaning(x), ts: Date.now() }); }
     return key(x.id);
   });
-  return due.concat(fresh);
+  return mixNew(due, fresh);
 }
 // Gleiche Schreibung = eine Karte. Bedeutet das Wort in diesem Text etwas anderes (porta = Tür / bringt),
 // kommt die neue Bedeutung dazu statt still verloren zu gehen (Rückmeldung 22.12.2026). Nur eigene Karten (u:), höchstens 3 Bedeutungen.

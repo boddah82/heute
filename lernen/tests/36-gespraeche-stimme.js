@@ -7,6 +7,7 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
     const p = await b.newPage({ viewport: { width: 390, height: 844 } });
     p.on('pageerror', e => fail(e.message));
     await p.addInitScript(cfg => {
+    localStorage.setItem('sl.settings', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('sl.settings') || '{}'), { driveNew: false }))); // ohne neue Wörter (eigener Test 56)
       window.__said = []; window.__clips = []; window.__recs = 0; window.__overlap = 0; let micOpen = false;
       let dead = cfg.dead || 0;
       window.SpeechSynthesisUtterance = function (t) { this.text = t; };
@@ -46,7 +47,7 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
   { // Stimme hängt einmal → zweiter Versuch spricht; Zwischenergebnis „richtig“ reicht; nie sprechen bei offenem Mikro
     const p = await drive({ dead: 1, interim: true }); await ended(p);
     const said = await p.evaluate(() => __said);
-    if (!/^Auto-Modus/.test(said[0])) fail('Kein zweiter Versuch: ' + said[0]);
+    if (!/Karten/.test(said[0])) fail('Kein zweiter Versuch: ' + said[0]);
     if (!(await iv(p) >= 3)) fail('Zwischenergebnis nicht gewertet');
     if (await p.evaluate(() => __overlap)) fail('Stimme bei offenem Mikro');
     await p.close();

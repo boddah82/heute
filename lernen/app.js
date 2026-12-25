@@ -2453,8 +2453,8 @@ function ytId(v) {
 function ytBox(book, small) {
   const v = book.video, meta = VIDEO_STORIES.find(x => x.id === v) || {};
   return `<div class="card" id="vd-box"${small ? ' style="padding:8px"' : ''}>
-    <div class="yt"><iframe id="vd-frame" src="https://www.youtube-nocookie.com/embed/${v}?rel=0&playsinline=1" title="Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>
-    ${(meta.parts || []).length ? `<div class="chips" style="margin:6px 0 0">${meta.parts.map(x => `<button class="chip" data-yt="${x.s}">▶ ${esc(x.l)}</button>`).join('')}</div>` : ''}
+    <div class="yt"><iframe id="vd-frame" src="${ytSrc(v, meta.start, meta.end)}" title="Video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>
+    ${(meta.parts || []).length ? `<div class="chips" style="margin:6px 0 0">${meta.parts.map((x, i) => `<button class="chip" data-yt="${x.s}" data-end="${!i && meta.end ? meta.end : ''}">▶ ${esc(x.l)}</button>`).join('')}</div>` : ''}
     <p class="muted small" style="margin:6px 0 0">Spielt das Video hier nicht? <a href="https://www.youtube.com/watch?v=${v}" target="_blank" rel="noopener">Auf YouTube öffnen</a></p>
   </div>`;
 }
@@ -2464,8 +2464,13 @@ document.addEventListener('click', e => {
   const f = b && document.getElementById('vd-frame');
   if (!f) return;
   const v = f.src.match(/embed\/([\w-]{11})/)[1];
-  f.src = `https://www.youtube-nocookie.com/embed/${v}?rel=0&playsinline=1&autoplay=1&start=${Number(b.dataset.yt) || 0}`;
+  f.src = ytSrc(v, Number(b.dataset.yt) || 0, Number(b.dataset.end) || 0) + '&autoplay=1';
 });
+// Rückmeldung 25.12.2026: englisches Intro nervt → Video startet beim ersten italienischen Satz (start) und hält vor
+// der englischen Werbung nach dem ersten Durchgang an (end). Werte je Video in data/videos.js.
+function ytSrc(v, start, end) {
+  return `https://www.youtube-nocookie.com/embed/${v}?rel=0&playsinline=1${start ? '&start=' + start : ''}${end ? '&end=' + end : ''}`;
+}
 function videoCard() {
   const list = VIDEO_STORIES.filter(x => x.lang === settings.lang);
   const have = v => books().find(b => b.video === v);

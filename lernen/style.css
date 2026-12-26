@@ -255,3 +255,84 @@ mark { background: var(--accent-soft); color: var(--accent); font-weight: 700; b
 /* 🎬 Geschichte mit Video */
 .yt { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; }
 .yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+/* ===== Spiel-Look (26.12.2026): weicher, bunter, dicke Knöpfe. Nur Aussehen, keine Funktion. ===== */
+@font-face { font-family: "Nunito"; src: url(vendor/nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+:root {
+  --bg: #f3f0ff; --card: #ffffff; --text: #1e1b4b; --muted: #6b6894; --line: #e4defc;
+  --accent: #7c3aed; --accent-dark: #5b21b6; --accent-2: #ec4899; --accent-soft: #ede4ff;
+  --good: #16a34a; --warn: #f59e0b; --bad: #ef4444; --easy: #0ea5e9;
+  --glow1: #e0d4ff; --glow2: #ffd9ec;
+  --radius: 22px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15112b; --card: #221c40; --text: #f1edff; --muted: #a9a2d0; --line: #352d5c;
+    --accent: #a78bfa; --accent-dark: #6d28d9; --accent-2: #f472b6; --accent-soft: #2e2558;
+    --good: #22c55e; --warn: #f59e0b; --bad: #f87171; --easy: #38bdf8;
+    --glow1: #2a1f5c; --glow2: #3a1838;
+  }
+}
+body {
+  font-family: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 600;
+  background: radial-gradient(circle at 15% 0%, var(--glow1) 0, transparent 45%),
+              radial-gradient(circle at 100% 30%, var(--glow2) 0, transparent 40%), var(--bg);
+  background-attachment: fixed;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+.muted, .meta, .small { font-weight: 600; }
+h1 { font-size: 28px; font-weight: 900; letter-spacing: -.3px; }
+h2 { font-weight: 800; }
+b, strong { font-weight: 800; }
+.top { background: color-mix(in srgb, var(--card) 80%, transparent); backdrop-filter: blur(10px); border: 0; box-shadow: 0 2px 12px rgba(124,58,237,.10); }
+.brand { font-weight: 900; font-size: 19px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lang-switch { background: var(--accent-soft); }
+.lang-switch button { font-weight: 800; }
+.lang-switch button.on { background: var(--accent); color: #fff; box-shadow: 0 3px 0 var(--accent-dark); }
+.card, .stat, .place, .badge { border: 0; border-radius: var(--radius); box-shadow: 0 6px 0 var(--line), 0 10px 24px rgba(76,29,149,.08); }
+.plan, .celebrate { border: 3px solid var(--accent); }
+.mission { border-left: 6px solid var(--accent); }
+.mission.done { border-left-color: var(--good); }
+.btn { border: 0; border-radius: 16px; font-weight: 800; background: var(--card); box-shadow: 0 4px 0 var(--line); transition: transform .08s, box-shadow .08s; }
+.btn:active { transform: translateY(4px); box-shadow: 0 0 0 transparent; }
+.btn.primary { background: linear-gradient(135deg, var(--accent), #a855f7); color: #fff; box-shadow: 0 5px 0 var(--accent-dark); }
+.btn.rec { box-shadow: 0 5px 0 #b91c1c; }
+.btn[disabled]:active { transform: none; }
+.btn.speak-btn { background: linear-gradient(135deg, #f97316, var(--accent-2)); box-shadow: 0 6px 0 #be185d, 0 12px 28px rgba(236,72,153,.35); font-size: 28px; font-weight: 900; border-radius: 26px; }
+.btn.speak-btn:active { box-shadow: 0 0 0 transparent; }
+.progress { height: 16px; background: var(--accent-soft); box-shadow: inset 0 2px 0 rgba(0,0,0,.06); }
+.progress.thin { height: 8px; }
+.progress > div { background: linear-gradient(90deg, #22c55e, #a3e635); border-radius: 999px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.12), inset 0 3px 0 rgba(255,255,255,.4); }
+.progress.thin > div { box-shadow: none; }
+.step .num { background: linear-gradient(135deg, var(--accent), #a855f7); color: #fff; box-shadow: 0 3px 0 var(--accent-dark); }
+.seg { background: var(--accent-soft); border: 0; border-radius: 16px; }
+.seg button { font-weight: 800; color: var(--muted); }
+.seg button.on { background: var(--card); color: var(--accent); box-shadow: 0 3px 0 var(--line); border-radius: 12px; }
+.chip { border: 0; font-weight: 700; box-shadow: 0 3px 0 var(--line); }
+.chip.on { background: var(--accent); color: #fff; box-shadow: 0 3px 0 var(--accent-dark); }
+.flash { padding: 30px 16px; }
+.flash .target { font-size: 40px; font-weight: 900; color: var(--accent); }
+.flash .emoji-big { font-size: 76px; filter: drop-shadow(0 6px 6px rgba(0,0,0,.15)); }
+.flash .native { font-weight: 700; }
+.flash .why { border: 0; background: var(--accent-soft); }
+.rate { gap: 8px; }
+.rate .btn { color: #fff !important; font-weight: 900; font-size: 15px; padding: 12px 2px; }
+.rate .btn small { color: rgba(255,255,255,.88); font-weight: 700; }
+.rate .again { background: var(--bad); box-shadow: 0 5px 0 #b91c1c; }
+.rate .hard  { background: var(--warn); box-shadow: 0 5px 0 #b45309; }
+.rate .good  { background: var(--good); box-shadow: 0 5px 0 #15803d; }
+.rate .easy  { background: var(--easy); box-shadow: 0 5px 0 #0369a1; }
+input[type=text], input[type=number], select, textarea { border: 2px solid var(--line); border-radius: 14px; }
+.notice { border-radius: 16px; }
+.bubble { border: 0; border-radius: 18px; box-shadow: 0 3px 0 var(--line); }
+.bubble.me { box-shadow: none; }
+.toast { border-radius: 16px; font-weight: 700; }
+.tabs { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding-bottom: 0; border: 0; border-radius: 24px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(10px); box-shadow: 0 8px 30px rgba(76,29,149,.18); }
+.tabs a { font-weight: 800; }
+.tabs a.on { color: var(--accent); }
+.tabs a.on span { background: var(--accent-soft); border-radius: 12px; padding: 0 10px; }
+.talkbar { bottom: calc(84px + env(safe-area-inset-bottom)); }
+.rpop { bottom: calc(90px + env(safe-area-inset-bottom)); }
+.toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
+a { color: var(--accent); }
+input[type=password], input[type=search], input[type=url], input[type=email], input:not([type]) { width: 100%; padding: 10px 12px; border: 2px solid var(--line); border-radius: 14px; background: var(--bg); }

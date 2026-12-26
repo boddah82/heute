@@ -59,6 +59,12 @@ Früher nur Fälliges (`driveDue()`): Wörter bis `wordBudget()`, Sätze mit `la
 
 **Stimme/Mikro (11.12.2026):** `driveSay()` überwacht den Start der Browser-Stimme (`DRIVE_VOICE_MS` 4 s ohne `onstart` → neuer Versuch, höchstens `DRIVE_VOICE_TRIES` = 3, dann Meldung und Runde beenden). `driveProblem(kind)` zeigt `#dv-err` und spielt `audio/sys/<kind>.mp3` (voice/blocked/busy/network, einmal pro Runde). `driveListen()` wartet auf das echte Mikro-Ende (`onend`, max. 0,6 s), bevor es weitergeht; bei der Bewertung zählen auch Zwischenergebnisse. `driveHear()` = `driveListen()` + Fehleransage. Knöpfe `#dv-rate` setzen `run.tap`. Test: `tests/36-gespraeche-stimme.js`.
 
+## 🎧 Geschichte zum Mitsprechen (`#read/<buch>~<n>~chain`)
+`chainView()`, `chainChunks()` (Stücke ≤ 3 Sätze / ≤ 24 Wörter), `chainTarget()` (aktuelles Kapitel der aktiven Geschichte). Nur Ton, nutzt `driveRun`, `driveSay`, `driveHear` (neuer Parameter `talkMax`), `readSentence` (Google-Stimmen falls eingerichtet). Pro Stück: ① DE → Lernsprache → Piep → nachsprechen, ② DE → Piep (5 s) → Musterlösung, ③ Stück frei erzählen → Stück anhören, ④ ab Stück 2 alles von vorn. Fortschritt `ch.chain = { k, ts, done, runs }`; beim Weitermachen erst „Kurz zurück“ (Bisheriges hören + von vorn erzählen). Ganz geschafft setzt `ch.retell.ok` (Schritt Nacherzählen). Einstiege: Startseite, Nacherzählen, Kapitel, Auto-Modus-Leiste.
+
+## 🧭 Coach „Was jetzt?“ (`#coach`)
+`views.coach`, `coachAsk()`, `coachState()` (Lernstand + Kapiteltext als JSON im System-Prompt), `COACH_ACTIONS`/`coachHref()` (nur verfügbare Übungen bekommen einen Knopf). Claude Haiku (`SPEAK_MODEL`), Antwort `{ reply, practice[], action }`, wird vorgelesen (`coachSpeak`). Verlauf `sl.coach.<lang>`, letzte 8 Nachrichten gehen mit.
+
 ## Gespräche (`#dialog`, `#dialog/<id>`)
 Texte in `data/dialoge.js` (`window.DIALOGE.it`, Zeile = `[m|p, Italienisch, Deutsch]`, `v` = Stimme des Gegenübers), Audio `audio/dlg/<id>-<n>-it|de.mp3` aus `tools/dialog_audio.py` (edge-tts; Diego/Isabella, Deutsch Seraphina). Bei Textänderung: alte Datei löschen, Skript laufen lassen, `AUDIO` in `sw.js` hochzählen (eigener Speicher, überlebt App-Updates, Speicher zuerst). Ablauf in `views.dialog`: Anhören = Schleife; Mitsprechen Runde 1–3 (`DLG_ROUNDS`), Antwortzeit `dlgAnswerMs()`. Nutzt `driveRun` (Stopp/Pause/Wake Lock), kein Mikrofon; Browser-Stimme nur, wenn eine Datei fehlt. `localStorage`: `sl.dlg` (Runden je Gespräch, nur lokal), `sl.dlgopt`.
 

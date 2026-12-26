@@ -1514,6 +1514,7 @@ views.home = function (root) {
     ${voiceNotice()}
     ${path ? pathCard(path) : ''}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
+    ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
     <div class="card">
       <!-- 24.12.2026: Minutenbalken + 🔥-Serie ausgeblendet (Ricky: kein Tagesbezug). Daten (state.log, streakInfo) bleiben gespeichert. -->
       <a href="#awards" class="row between" style="text-decoration:none;color:var(--text)"><span>⭐ <b>${totalXP()}</b> Punkte · ${rankOf(totalXP()).cur.name}</span><span class="muted small">🏅 ${Object.keys(state.badges || {}).length} Abzeichen ›</span></a>
@@ -1544,6 +1545,10 @@ ${talkLocked() ? '' : `    <a class="card step" href="#talk">
       <div class="num">💬</div>
       <div class="grow"><b>Gespräch führen</b><div class="meta">${talkCfg.key ? `frei sprechen mit Claude · heute ${l.talks || 0} Gespräche · ${minutesToday('talk')} Min.` : 'KI-Gesprächspartner einrichten'}</div></div>
       <div>›</div></a>`}
+    ${(() => { const ct = chainTarget(); return ct ? `<a class="card step" id="home-chain" href="${ct.href}">
+      <div class="num">🎧</div>
+      <div class="grow"><b>Geschichte mitsprechen</b><div class="meta">„${esc(ct.ch.title)}“ nur mit Ton, unterwegs · ${esc(chainInfo(ct.ch))}</div></div>
+      <div>›</div></a>` : ''; })()}
     <a class="card step" href="#drive">
       <div class="num">🚗</div>
       <div class="grow"><b>Auto-Modus</b><div class="meta">${(() => { const n = Math.min(dueW, wordBudget()) + dueS + hearQueue().length; const nn = settings.driveNew === false ? 0 : Math.min(newWordsLeft(), newWordPool().pool.length); return n ? `${n} Karten${nn ? ` + ${nn} neue Wörter` : ''} – nur per Sprache` : nn ? `${nn} neue Wörter – nur per Sprache` : 'nichts fällig'; })()}</div></div>
@@ -2290,7 +2295,7 @@ views.read = function (root, arg) {
     else nextChapter(root, book);
     return;
   }
-  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'retell' || mode === 'flow' || mode === 'again') { if (mode !== 'retell') { retellStep = mode === 'flow' ? { id: retellKey(book, ch), step: '432', round: 0, words: [] } : { id: retellKey(book, ch), step: 'say' }; history.replaceState(null, '', `#read/${book.id}~${ch.n}~retell`); } retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
+  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'chain') chainView(root, book, ch); else if (mode === 'retell' || mode === 'flow' || mode === 'again') { if (mode !== 'retell') { retellStep = mode === 'flow' ? { id: retellKey(book, ch), step: '432', round: 0, words: [] } : { id: retellKey(book, ch), step: 'say' }; history.replaceState(null, '', `#read/${book.id}~${ch.n}~retell`); } retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
   const opts = Object.assign({ theme: 0, len: 1, custom: '' }, load('sl.read', {}));
@@ -2823,7 +2828,8 @@ function readChapter(root, book, ch) {
       : '<b>✅ Hast du alles verstanden?</b><p class="muted small">3 Fragen zum Inhalt.</p><button class="btn primary" id="rd-qstart">Fragen starten</button>'}</div>
     <div class="card" id="rd-retell"><b>🗣 Nacherzählen</b>
       <p class="muted small">Erzähl das Kapitel auf ${LANGS[settings.lang].name} in deinen Worten, mit Stichwörtern als Hilfe. ${talkCfg.key ? 'Claude verbessert es, du liest die bessere Fassung einmal laut vor. ' : ''}Danach dieselbe Geschichte in 4, 3 und 2 Minuten – so wird Sprechen flüssig.${(ch.retell && ch.retell.rounds && ch.retell.rounds.length) ? ` <b>Schon ${ch.retell.rounds.length}× gemacht.</b>` : ''}</p>
-      ${ch.retell && ch.retell.fb ? `<div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn primary" href="#read/${book.id}~${ch.n}~again" id="rd-retell-go">🔁 Nochmal nacherzählen</a><a class="btn" href="#read/${book.id}~${ch.n}~flow" id="rd-flow-go">⏱ 4-3-2</a><a class="btn small" href="#read/${book.id}~${ch.n}~retell" id="rd-fb-go">Letzte bessere Fassung</a></div>` : `<a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a>`}</div>
+      ${ch.retell && ch.retell.fb ? `<div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn primary" href="#read/${book.id}~${ch.n}~again" id="rd-retell-go">🔁 Nochmal nacherzählen</a><a class="btn" href="#read/${book.id}~${ch.n}~flow" id="rd-flow-go">⏱ 4-3-2</a><a class="btn small" href="#read/${book.id}~${ch.n}~retell" id="rd-fb-go">Letzte bessere Fassung</a></div>` : `<a class="btn primary" href="#read/${book.id}~${ch.n}~retell" id="rd-retell-go">🗣 Nacherzählen</a>`}
+      <a class="btn" href="#read/${book.id}~${ch.n}~chain" id="rd-chain-go" style="margin-top:8px">🎧 Mitsprechen (nur Ton, unterwegs)</a></div>
     ${isLast && book.chapters.length >= bookGoal(book) ? (storyState(book).finished ? storyDoneCard(storyState(book)) : '<p class="muted small" style="text-align:center">🏆 Das war das letzte Kapitel. Erledige die vier Schritte, dann ist die Geschichte geschafft.</p>') : isLast && talkCfg.key ? `<button class="btn big" id="rd-next" ${readBusy ? 'disabled' : ''}>✍️ ${book.chapters.length + 1 === bookGoal(book) ? 'Letztes ' : ''}Kapitel ${book.chapters.length + 1} von ${bookGoal(book)} schreiben</button>` : !isLast ? `<a class="btn big" href="#read/${book.id}~${ch.n + 1}" style="display:block">Weiter: Kapitel ${ch.n + 1}</a>` : ''}`;
   const pop = $('#rd-pop', root);
   const stopRead = () => {
@@ -3005,6 +3011,7 @@ function retellView(root, book, ch) {
   // Schritt 1: frei nacherzählen – Stichwörter als Stütze, „🇩🇪 Wort fehlt“ für Lücken (Erkennung hört nur eine Sprache)
   const kw = retellKeywords(ch);
   root.innerHTML = `${back}<h1>🗣 Nacherzählen</h1>
+    <a class="card step" id="rt-chain" href="#read/${book.id}~${ch.n}~chain"><div class="num">🎧</div><div class="grow"><b>Unterwegs oder hängst fest? Mitsprechen</b><div class="meta">nur Ton, Stück für Stück – die Geschichte wächst Satz für Satz · ${esc(chainInfo(ch))}</div></div><div>›</div></a>
     ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung – du kannst tippen. Zum Sprechen Chrome (Android/PC) oder Safari (iPhone) nutzen.</div>' : ''}
     <div class="card"><p>Erzähl <b>auf ${lang}</b>, was in „${esc(ch.title)}“ passiert ist – in kurzen, einfachen Sätzen. Fehler sind egal, Pausen auch. <b>3 kurze Sätze reichen</b> – alles Weitere ist Bonus.</p>
       ${kw.length ? `<div class="small" style="margin-top:6px"><b>Stichwörter</b> <span class="muted">(in der Reihenfolge der Geschichte)</span></div>
@@ -3796,7 +3803,8 @@ async function driveClip(path, rate) {
 // alts: mehrere Erkennungs-Varianten mit „|“ getrennt zurückgeben (für die Bewertung)
 // signal: Ton (answer/rating), sobald das Mikro wirklich aufnimmt (onaudiostart) – Android braucht dafür
 // einige hundert ms; wer erst nach dem Piep spricht, wird nicht abgeschnitten. Die Uhr läuft dann ab dem Piep.
-function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, signal = null) {
+// talkMax: so lange darf man ab Sprechbeginn reden (freies Erzählen beim Mitsprechen braucht mehr)
+function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, signal = null, talkMax = DRIVE_TALK_MAX) {
   if (!SR || !driveRun) return Promise.resolve('');
   return new Promise(resolve => {
     const extra = signal ? 1000 + DRIVE_BT_LAG : 0; // Puffer für den Mikro-Start, bis der Piep kommt
@@ -3811,7 +3819,7 @@ function driveListen(maxMs, lang, onHeard, settleMs, cmds = true, alts = false, 
       timer = setTimeout(() => finish(got.concat(interim ? [interim] : []).join(alts ? ' | ' : ' ')), ms);
     };
     const signalNow = () => { if (!beeped && !done) { beeped = true; driveBeep(signal); if (!talking) base = Date.now() + maxMs + DRIVE_BT_LAG; setWin(maxMs + DRIVE_BT_LAG); } };
-    const talk = () => { if (!talking && !done) { talking = true; setWin(DRIVE_TALK_MAX); } };
+    const talk = () => { if (!talking && !done) { talking = true; setWin(talkMax); } };
     const beepFallback = setTimeout(signalNow, 1000); // falls onaudiostart nicht kommt
     const finish = t => {
       if (done) return;
@@ -3975,7 +3983,7 @@ views.drive = function (root) {
   }
   root.innerHTML = `
     <h1>🚗 Auto-Modus</h1>
-    ${dialoge().length ? '<div class="seg"><button class="on">🧠 Karten</button><button data-go="#dialog">🗣️ Gespräche</button></div>' : ''}
+    ${(() => { const ct = chainTarget(); return dialoge().length || ct ? `<div class="seg"><button class="on">🧠 Karten</button>${dialoge().length ? '<button data-go="#dialog">🗣️ Gespräche</button>' : ''}${ct ? `<button data-go="${ct.href}">🎧 Geschichte</button>` : ''}</div>` : ''; })()}
     ${voiceNotice()}
     <div class="drive">
       <div class="row between muted small" id="dv-stats"><span>${nW} Wörter · ${nS} Sätze · ${nH} verstehen${nN ? ` · ${nN} neu` : ''}</span><span></span></div>
@@ -4174,6 +4182,223 @@ views.drive = function (root) {
     if (!noVoice) speak(finished ? (settings.driveNew === false ? 'Alle fälligen Wiederholungen geschafft.' : 'Alles geschafft, auch die neuen Wörter.') : 'Auto-Modus beendet.', { lang: 'de' });
   };
 };
+
+// ---------- 🎧 Geschichte zum Mitsprechen (26.12.2026) ----------
+// Rückmeldung Ricky: Nach mehrmaligem Hören kamen beim Nacherzählen nur 2–3 Sätze. Unterwegs (Hund, Arbeitsweg) kann er
+// weder lesen noch vorlesen lassen. Darum nur über Ton, wie der Auto-Modus: das Kapitel in kleinen Stücken (≤ 3 Sätze).
+// Pro Stück: ① Deutsch → Lernsprache → Piep → nachsprechen, ② nur Deutsch → Piep → selbst sagen → Musterlösung,
+// ③ das Stück frei erzählen → Musterlösung, ab Stück 2 ④ alles von Anfang an erzählen. So wächst die Geschichte Satz für Satz.
+// Fortschritt am Kapitel (ch.chain.k = nächstes Stück): beim nächsten Mal geht es dort weiter, vorher einmal das Bisherige
+// anhören und von vorn erzählen (nach Pausen ist sonst „alles weg“). Mikrofon nur fürs Tempo und „Pause“/„Stopp“,
+// nichts wird bewertet. Ganz geschafft = Schritt „Nacherzählen“ erledigt. Kostenlos (Google-Stimme nur, wenn eingerichtet).
+const CHAIN_SIZE = 3, CHAIN_WORDS = 24;
+const CHAIN_HINT_MS = 5000; // nur deutscher Hinweis: etwas mehr Zeit als beim Nachsprechen (3 s)
+const CHAIN_FREE_MS = 6000, CHAIN_FREE_SETTLE = 3000; // freies Erzählen: Zeit bis zum Anfangen, Denkpause
+function chainChunks(ch) {
+  const out = [];
+  let cur = [], w = 0;
+  ch.sentences.forEach((s, i) => {
+    const n = wordCount(s.t);
+    if (cur.length && (cur.length >= CHAIN_SIZE || w + n > CHAIN_WORDS)) { out.push(cur); cur = []; w = 0; }
+    cur.push(i); w += n;
+  });
+  if (cur.length) out.push(cur);
+  return out;
+}
+// Welches Kapitel? Das aktuelle der zuletzt geöffneten Geschichte, sonst das zuletzt gelesene
+function chainTarget() {
+  const b = activeBook();
+  if (!b || !b.chapters.length) return null;
+  const st = storyState(b);
+  const ch = st.cur || b.chapters.filter(c => c.readTs).pop() || b.chapters[0];
+  if (!ch || !ch.sentences || !ch.sentences.length) return null;
+  return { book: b, ch, href: `#read/${b.id}~${ch.n}~chain` };
+}
+function chainInfo(ch) {
+  const n = chainChunks(ch).length, c = ch.chain || {};
+  return c.k ? `weiter bei Stück ${c.k + 1} von ${n}` : c.runs ? `${c.runs}× ganz geschafft` : chainPieces(n);
+}
+function chainPieces(n) { return n === 1 ? 'ein kleines Stück' : `${n} kleine Stücke`;
+}
+let chainDone = null; // Kapitel-Schlüssel, wenn gerade ganz geschafft (Anzeige nach dem Durchlauf)
+
+function chainView(root, book, ch) {
+  const chunks = chainChunks(ch);
+  const c = ch.chain || {};
+  const k0 = c.k && c.k < chunks.length ? c.k : 0;
+  const key = retellKey(book, ch);
+  const justDone = chainDone === key;
+  chainDone = null;
+  root.innerHTML = `<div class="row between small"><a href="#read/${book.id}~${ch.n}">‹ ${esc(ch.title)}</a><a href="#coach">🧭 Was jetzt?</a></div>
+    <h1>🎧 Mitsprechen</h1>
+    ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung. Es geht trotzdem: nach dem Piep hast du eine feste Zeit. Am besten Chrome verwenden.</div>' : ''}
+    ${justDone ? `<div class="card" id="ch-done" style="text-align:center"><div style="font-size:36px">🎉</div><b>Ganzes Kapitel erzählt!</b><p class="small" style="margin:4px 0 0">Stück für Stück, ohne Hinsehen. Schritt „Nacherzählen“ ist erledigt.</p>${pathNextLink(book, ch)}</div>` : ''}
+    <div class="drive">
+      <div class="row between muted small" id="ch-stats"><span>${esc(ch.title)}</span><span>Stück ${k0 + 1} von ${chunks.length}</span></div>
+      <div class="drive-main">
+        <div id="ch-phase" class="drive-phase">${k0 ? `Weiter bei Stück ${k0 + 1} von ${chunks.length}` : chainPieces(chunks.length)}</div>
+        <div id="ch-text" class="drive-text"></div>
+        <div id="ch-de" class="muted"></div>
+        <div id="dv-heard" class="muted small"></div>
+        <div id="dv-err" class="notice warn" role="alert" hidden></div>
+        <p class="muted small" id="ch-help">Nur mit Ton, ohne Hinsehen – zum Beispiel beim Spazierengehen. Die Geschichte wächst Stück für Stück: erst nachsprechen, dann mit deutschem Hinweis selbst sagen, dann frei erzählen. Nach dem Piep bist du dran, nichts wird bewertet. „Pause“ und „Stopp“ gehen per Sprache. Hörst du mittendrin auf, geht es nächstes Mal hier weiter.</p>
+      </div>
+      <div class="row">
+        <button class="btn primary drive-btn grow" id="ch-start">▶ ${k0 ? 'Weiter' : justDone ? 'Nochmal' : 'Starten'}</button>
+        <button class="btn drive-btn grow" id="ch-pause" hidden>Pause</button>
+        <button class="btn drive-btn grow" id="ch-skip" hidden>⏭</button>
+        <button class="btn drive-btn grow" id="ch-end" hidden>Beenden</button>
+      </div>
+      ${k0 ? '<button class="btn small" id="ch-reset" style="margin-top:8px">Von vorn beginnen</button>' : ''}
+    </div>`;
+  const reset = $('#ch-reset', root);
+  if (reset) reset.onclick = () => { ch.chain = Object.assign({}, ch.chain, { k: 0 }); persist(); chainView(root, book, ch); };
+  const S = ch.sentences;
+  const set = (id, t) => { const e = $(id, root); if (e) e.textContent = t || ''; };
+  const paint = (phase, t, de, live) => {
+    set('#ch-phase', phase); set('#ch-text', t); set('#ch-de', de); set('#dv-heard', '');
+    const p = $('#ch-phase', root); if (p) p.classList.toggle('live', !!live);
+  };
+  const heard = t => set('#dv-heard', '„' + t + '“');
+
+  $('#ch-start', root).onclick = async () => {
+    driveStop();
+    const run = driveRun = { stop: false, paused: false, abort: null, wake: null, skip: false };
+    listening = true; // Zeit zählt
+    ['#ch-start', '#ch-help', '#ch-reset', '#ch-done'].forEach(id => { const e = $(id, root); if (e) e.hidden = true; });
+    ['#ch-pause', '#ch-skip', '#ch-end'].forEach(id => { $(id, root).hidden = false; });
+    const btnP = $('#ch-pause', root);
+    btnP.onclick = () => { run.paused = !run.paused; btnP.textContent = run.paused ? 'Weiter' : 'Pause'; run.abort && run.abort(); };
+    $('#ch-skip', root).onclick = () => { run.skip = true; run.abort && run.abort(); };
+    $('#ch-end', root).onclick = () => { run.stop = true; run.abort && run.abort(); };
+    Object.keys(DRIVE_PROBLEMS).forEach(k => clipUrl(`audio/sys/${k}.mp3`).catch(() => {}));
+    await driveWake();
+    const alive = () => driveRun === run && !run.stop;
+    const cut = () => !alive() || run.paused || run.skip;
+    const gap = ms => new Promise(res => {
+      const end = () => { clearTimeout(t); if (run.abort === end) run.abort = null; res(); };
+      const t = setTimeout(end, ms);
+      run.abort = end;
+    });
+    // Satz in der Lernsprache (Google-Stimmen mit Personen, wenn eingerichtet, sonst Handy-Stimme)
+    const sayIt = async i => {
+      if (cut()) return;
+      const token = { stop: false };
+      const stop = () => { token.stop = true; stopSpeech(); };
+      run.abort = stop;
+      await readSentence(book, S[i], token, S[i + 1]);
+      if (run.abort === stop) run.abort = null;
+    };
+    const sayDe = async t => { if (!cut()) await driveSay(t, true); };
+    // Piep → zuhören (ohne Spracherkennung: feste Zeit). Antwort wird nicht bewertet, nur „Pause“/„Stopp“ zählen.
+    const turn = async (maxMs, settle, talkMax, words) => {
+      if (cut()) return;
+      if (!SR) { await driveBeep('answer'); if (!cut()) await gap(Math.min(60000, maxMs + 600 * (words || 6))); return; }
+      const t = await driveHear(maxMs, langCode(), heard, settle, true, false, 'answer', talkMax);
+      const cmd = driveParseCommand(t, true);
+      if (cmd === 'stop') run.stop = true;
+      if (cmd === 'pause') run.paused = true;
+    };
+    // Pausiert: warten auf Knopf oder „weiter“
+    const held = async () => {
+      if (!run.paused || !alive()) return;
+      paint('Pausiert – sag „weiter“', '', '');
+      btnP.textContent = 'Weiter';
+      await driveSay('Pausiert. Sag weiter, wenn es weitergehen soll.', true);
+      while (run.paused && alive()) {
+        if (!SR) { await wait(300); continue; }
+        const cmd = driveParseCommand(await driveHear(30000, 'de-DE', heard));
+        if (cmd === 'stop') run.stop = true;
+        if (cmd === 'resume') run.paused = false;
+      }
+      btnP.textContent = 'Pause';
+    };
+    // Ein Schritt; unterbricht „Pause“ ihn, läuft er danach nochmal von vorn. ⏭ überspringt ihn.
+    const step = async fn => {
+      do { await held(); if (!alive()) return; run.skip = false; await fn(); } while (run.paused && alive());
+      run.skip = false;
+    };
+    const words = idx => idx.reduce((n, i) => n + wordCount(S[i].t), 0);
+    const listenAll = async idx => { for (const i of idx) { if (cut()) return; paint('Hör zu', S[i].t, S[i].de); await sayIt(i); if (!cut()) await gap(250); } };
+    const tellFromStart = (idx, n) => step(async () => {
+      paint('Jetzt alles von Anfang an', '', ''); await sayDe('Und jetzt alles von Anfang an.');
+      paint('Erzähl alles von Anfang an', '', '', true);
+      await turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, Math.min(180000, 10000 + 5000 * n), words(idx));
+    });
+    const saveK = k => { ch.chain = Object.assign({}, ch.chain, { k, ts: Date.now() }); book.ts = Date.now(); persist(); };
+    const stats = $('#ch-stats', root);
+    const showStats = k => { if (stats) stats.lastElementChild.textContent = `Stück ${k + 1} von ${chunks.length}`; };
+
+    let k = k0;
+    // Weitermachen nach einer Pause: das Bisherige einmal hören und von vorn erzählen
+    if (k > 0) {
+      const before = chunks.slice(0, k).flat();
+      await step(async () => { paint('Kurz zurück', '', ''); await sayDe('Kurz zurück. Das war bisher.'); await listenAll(before); });
+      if (alive()) await tellFromStart(before, before.length);
+    } else await sayDe(`${chunks.length === 1 ? 'Ein Stück' : chunks.length + ' Stücke'}. Los geht's.`);
+
+    for (; k < chunks.length && alive(); k++) {
+      const idx = chunks[k];
+      showStats(k);
+      // ① hören und nachsprechen
+      for (const i of idx) {
+        await step(async () => {
+          paint(`Stück ${k + 1} · ① Sprich nach`, S[i].t, S[i].de);
+          await sayDe(S[i].de); await sayIt(i);
+          paint(`Stück ${k + 1} · ① Sprich nach`, S[i].t, S[i].de, true);
+          await turn(DRIVE_ANSWER_MS, DRIVE_SETTLE_MS, DRIVE_TALK_MAX, wordCount(S[i].t));
+        });
+        if (!alive()) break;
+      }
+      // ② nur der deutsche Hinweis
+      for (const i of idx) {
+        if (!alive()) break;
+        await step(async () => {
+          paint(`Stück ${k + 1} · ② Sag es selbst`, '', S[i].de);
+          await sayDe(S[i].de);
+          paint(`Stück ${k + 1} · ② Sag es selbst`, '', S[i].de, true);
+          await turn(CHAIN_HINT_MS, DRIVE_SETTLE_MS, DRIVE_TALK_MAX, wordCount(S[i].t));
+          if (cut()) return;
+          paint('So geht es', S[i].t, S[i].de); await sayIt(i);
+        });
+      }
+      if (!alive()) break;
+      // ③ das Stück frei erzählen, dann zum Vergleich
+      await step(async () => {
+        paint(`Stück ${k + 1} · ③ Erzähl dieses Stück`, '', ''); await sayDe('Jetzt du. Erzähl dieses Stück.');
+        paint(`Stück ${k + 1} · ③ Erzähl dieses Stück`, '', '', true);
+        await turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, 60000, words(idx));
+        if (cut()) return;
+        await listenAll(idx);
+      });
+      if (!alive()) break;
+      // ④ ab dem zweiten Stück: alles bis hier
+      if (k > 0) { const sofar = chunks.slice(0, k + 1).flat(); await tellFromStart(sofar, sofar.length); }
+      if (!alive()) break;
+      saveK(k + 1 < chunks.length ? k + 1 : 0);
+      if (k + 1 < chunks.length) await driveBeep('ok');
+    }
+
+    const finished = k >= chunks.length;
+    const stillHere = driveRun === run;
+    const noVoice = !!(run.told && run.told.voice);
+    driveStop();
+    if (finished) {
+      ch.chain = Object.assign({}, ch.chain, { k: 0, done: Date.now(), runs: ((ch.chain || {}).runs || 0) + 1 });
+      ch.retell = ch.retell || {};
+      if (!ch.retell.ok) ch.retell.ok = Date.now();
+      dayLog().chains = (dayLog().chains || 0) + 1;
+      addXP(5);
+      book.ts = Date.now();
+      chainDone = key;
+    }
+    persist();
+    if (syncCfg.token) syncNow();
+    if (!stillHere) return; // Ansicht wurde verlassen
+    if (!noVoice) speak(finished ? 'Geschafft! Du hast das ganze Kapitel erzählt.' : 'Gespeichert. Nächstes Mal geht es hier weiter.', { lang: 'de' });
+    chainView(root, book, ch);
+  };
+}
 
 // ---------- Gespräche (#dialog) ----------
 // Feste Alltagsgespräche (data/dialoge.js) mit Audiodateien: unabhängig von Browser-Stimme und Mikrofon, ohne Kosten.
@@ -7583,6 +7808,143 @@ async function syncNow(opts = {}) {
   }
 }
 // Nach einem Sync, der Daten geändert hat, die Ansicht neu aufbauen (sonst arbeitet sie mit altem Stand).
+// ---------- 🧭 „Was jetzt?“-Coach (26.12.2026) ----------
+// Wunsch Ricky: ein verlässlicher Ansprechpartner in der App. Man schildert die Lage („bin mit dem Hund draußen, komme beim
+// Nacherzählen nicht weiter“), der Coach kennt den Lernstand, sagt kurz, was jetzt hilft, gibt bei Bedarf 1–3 Sätze zum
+// Üben und startet genau eine passende Übung. Antwort wird vorgelesen (unterwegs ohne Hinsehen). Claude Haiku, geschätzt
+// unter 0,1 Cent pro Frage. Verlauf nur im Browser (sl.coach), die letzten Nachrichten gehen als Gespräch mit.
+const COACH_ACTIONS = {
+  chain: { icon: '🎧', label: 'Geschichte mitsprechen', what: 'audio only, no screen needed: the current chapter in small pieces – listen, repeat, say it from a German hint, retell; the story grows piece by piece. Best when the learner is out walking or stuck at retelling.' },
+  drive: { icon: '🚗', label: 'Auto-Modus', what: 'audio only: due flashcards (words + sentences) and new words by voice. For driving or walking.' },
+  dialog: { icon: '🗣️', label: 'Gespräche mitsprechen', what: 'audio only: 12 fixed everyday dialogues to listen to and speak along. No microphone.' },
+  read: { icon: '📖', label: 'Kapitel lesen / hören', what: 'needs the screen: read or listen to the current chapter, then 3 questions.' },
+  retell: { icon: '🗣', label: 'Nacherzählen', what: 'needs the screen: retell the chapter freely with keywords, Claude corrects it.' },
+  flow: { icon: '⏱', label: '4-3-2', what: 'retell the same chapter in 4, 3 and 2 minutes for fluency (only after retelling once).' },
+  vocab: { icon: '🃏', label: 'Wörter abfragen', what: 'needs the screen: flashcard round with due and new words.' },
+  review: { icon: '🔁', label: 'Sätze wiederholen', what: 'needs the screen: flashcard round with sentences.' },
+  speak: { icon: '🎙', label: 'Sprechen mit Claude', what: 'short spoken role play (bar, doctor …) with Claude, then better sentences.' },
+  none: { icon: '', label: '', what: 'no exercise now (e.g. the learner should rest or has done enough).' },
+};
+function coachHref(a) {
+  const ct = chainTarget(), b = ct && ct.book, ch = ct && ct.ch;
+  return { chain: ct && ct.href, drive: '#drive', dialog: dialoge().length ? '#dialog' : null, read: ch && `#read/${b.id}~${ch.n}`, retell: ch && `#read/${b.id}~${ch.n}~retell`,
+    flow: ch && ch.retell && (ch.retell.fb || ch.retell.ok) ? `#read/${b.id}~${ch.n}~flow` : null, vocab: '#vocab', review: '#review', speak: '#speak', none: null }[a] || null;
+}
+// Lernstand in Kurzform für den Coach
+function coachState() {
+  const ct = chainTarget();
+  const out = {
+    language: LANGS[settings.lang].name, level: talkStage().id, safeWords: levelInfo().words,
+    now: new Date().toLocaleString('de-DE', { weekday: 'long', hour: '2-digit', minute: '2-digit' }),
+    daysSinceLastPractice: pauseDays() || 0, minutesPracticedToday: minutesToday(),
+    dueWords: Math.min(dueIds(isWordId).length, wordBudget()), dueSentences: dueIds(id => id.startsWith('s:')).length, newWordsLeftToday: newWordsLeft(),
+    availableActions: Object.keys(COACH_ACTIONS).filter(a => a === 'none' || coachHref(a)),
+  };
+  if (ct) {
+    const { book, ch } = ct, st = storyState(book), r = ch.retell || {};
+    out.story = {
+      title: book.title, chapter: `${ch.n} of ${st.goal}`, chapterTitle: ch.title,
+      steps: chapterSteps(book, ch).map(s => (s.done ? 'done: ' : 'open: ') + s.title),
+      chapterRead: !!ch.readTs, mitsprechen: chainInfo(ch),
+      lastRetelling: r.said ? r.said.slice(0, 400) : r.draft ? r.draft.slice(0, 400) : '',
+      text: ch.sentences.map(s => s.t + ' = ' + s.de).join('\n').slice(0, 5000),
+    };
+  }
+  return out;
+}
+const COACH_SCHEMA = { type: 'object', additionalProperties: false, required: ['reply', 'practice', 'action'], properties: {
+  reply: { type: 'string' },
+  practice: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['t', 'de'], properties: { t: { type: 'string' }, de: { type: 'string' } } } },
+  action: { type: 'string', enum: Object.keys(COACH_ACTIONS) },
+} };
+function coachSystem(stateObj) {
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  return `You are the learner's personal language coach inside a ${lang} learning app – a reliable, warm, honest person they can always ask "what now?". The learner is German, a beginner, learns for everyday speaking (not grammar), often spontaneously in short moments (walking the dog, on the way to work, in the car). They get stuck when there are too many options, so always give exactly ONE clear next step.
+Facts you may use: short, spontaneous sessions spread over the day are fine and often better than one long block. After a break of a few days it is normal that a retelling only gives 2–3 sentences; the jump from listening to free retelling is big, so make the step smaller (repeat, then say it from a German hint, then retell a small piece). Do not invent facts about the learner beyond the data below.
+Answer:
+- "reply": German, du-Form, plain words, no jargon, max. 4 short sentences – it is read aloud while the learner may be walking. First react to their situation (honest, encouraging, not flattering), then say the one next step. If they ask a question, answer it.
+- "practice": 0–3 short ${lang} sentences (max. ~8 words each, ideally from the current chapter text, simplified if needed) the learner can say right now, with natural German "de". Only when it helps (e.g. stuck at retelling); otherwise [].
+- "action": exactly one of availableActions that fits the situation. If they cannot look at the screen, choose an audio-only action (chain, drive, dialog). "none" only if no exercise fits.
+Available exercises: ${Object.entries(COACH_ACTIONS).map(([k, v]) => `${k} = ${v.what}`).join(' | ')}
+Learner data (JSON): ${JSON.stringify(stateObj)}`;
+}
+const COACH_KEEP = 8; // so viele Nachrichten gehen als Verlauf mit
+const COACH_CHIPS = ['🐕 Bin unterwegs, kann nicht aufs Handy schauen', '😩 Komme beim Nacherzählen nicht weiter', '⏱ Hab nur 5 Minuten', '🤷 Wenig Lust, aber ein bisschen geht'];
+let coachBusy = false, coachTok = null;
+function coachLoad() { return load('sl.coach.' + settings.lang, []); }
+async function coachSpeak(m) {
+  const tok = coachTok = {};
+  const alive = () => coachTok === tok && location.hash.startsWith('#coach');
+  await speakP(m.reply, { lang: 'de' });
+  for (const p of m.practice || []) {
+    if (!alive()) return;
+    await speakP(p.de, { lang: 'de' });
+    if (!alive()) return;
+    await speakP(p.t);
+    if (!alive()) return;
+    await wait(1500);
+  }
+}
+async function coachAsk(root, text) {
+  text = String(text || '').trim();
+  if (!text || coachBusy) return;
+  const hist = coachLoad();
+  hist.push({ role: 'user', text, ts: Date.now() });
+  save('sl.coach.' + settings.lang, hist);
+  coachBusy = true; views.coach(root);
+  try {
+    const msgs = hist.slice(-COACH_KEEP).map(m => ({ role: m.role, content: m.role === 'user' ? m.text : JSON.stringify({ reply: m.reply, practice: m.practice || [], action: m.action }) }));
+    while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+    const r = await callClaude(coachSystem(coachState()), msgs, COACH_SCHEMA, 1500, { model: SPEAK_MODEL, effort: 'low' });
+    const d = r.data;
+    hist.push({ role: 'assistant', reply: d.reply, practice: (d.practice || []).slice(0, 3), action: coachHref(d.action) ? d.action : 'none', cost: r.cost, ts: Date.now() });
+    save('sl.coach.' + settings.lang, hist.slice(-30));
+    coachBusy = false;
+    if (!location.hash.startsWith('#coach')) return;
+    views.coach(root);
+    coachSpeak(hist[hist.length - 1]);
+  } catch (e) {
+    coachBusy = false; toast(e.message);
+    if (location.hash.startsWith('#coach')) views.coach(root);
+  }
+}
+views.coach = function (root) {
+  if (talkLocked()) { views.locked(root); return; }
+  if (!talkCfg.key) {
+    root.innerHTML = `<h1>🧭 Was jetzt?</h1><div class="card stack"><p>Hier erzählst du, wo du gerade bist und was los ist – der Coach kennt deinen Lernstand und sagt dir, was jetzt am meisten bringt.</p>
+      <p>Dafür braucht die App einmal deinen Claude-Schlüssel.</p><a class="btn primary big" href="#talk/setup" id="co-setup">Schlüssel einrichten</a></div>
+      ${chainTarget() ? `<a class="btn big" href="${chainTarget().href}">🎧 Ohne Schlüssel: Geschichte mitsprechen</a>` : ''}`;
+    $('#co-setup', root).onclick = () => sessionStorage.setItem('sl.setupBack', '#coach');
+    return;
+  }
+  const hist = coachLoad();
+  const last = hist.slice(-6);
+  const spent = hist.reduce((n, m) => n + (m.cost || 0), 0);
+  root.innerHTML = `<h1>🧭 Was jetzt?</h1>
+    ${last.length ? `<div class="stack" id="co-hist">${last.map((m, i) => m.role === 'user' ? `<div class="card small" style="margin-left:24px"><b>Du:</b> ${esc(m.text)}</div>`
+      : `<div class="card coach-a"><p style="margin:0">${esc(m.reply)}</p>
+        ${(m.practice || []).length ? `<ul class="list" style="margin-top:8px">${m.practice.map((p, j) => `<li><button class="btn small" data-cp="${i}-${j}">🔊</button><div class="grow"><div class="t">${esc(p.t)}</div><div class="d">${esc(p.de)}</div></div></li>`).join('')}</ul>` : ''}
+        ${coachHref(m.action) && i === last.length - 1 ? `<a class="btn primary big" id="co-go" href="${coachHref(m.action)}" style="display:block;margin-top:10px;text-align:center">▶ ${COACH_ACTIONS[m.action].icon} ${esc(COACH_ACTIONS[m.action].label)}</a>` : ''}
+        ${i === last.length - 1 ? '<button class="btn small" id="co-again" style="margin-top:8px">🔊 Nochmal vorlesen</button>' : ''}</div>`).join('')}</div>`
+      : '<p class="muted">Sag mir, wo du gerade bist und was los ist. Ich kenne deinen Stand und sage dir, was jetzt am meisten bringt – und starte es.</p>'}
+    ${coachBusy ? '<div class="card muted">🤖 Moment …</div>' : ''}
+    <div class="chips" id="co-chips" style="margin:8px 0">${COACH_CHIPS.map((c, i) => `<button class="chip" data-cc="${i}">${esc(c)}</button>`).join('')}</div>
+    ${SR ? '<button class="btn primary big" id="co-mic" style="padding:18px;font-size:20px">🎙 Erzähl mir, was los ist</button>' : ''}
+    <textarea id="co-text" rows="3" placeholder="z. B. „Bin mit dem Hund draußen, komme beim Nacherzählen nicht weiter“" style="margin-top:8px"></textarea>
+    <button class="btn big" id="co-send" ${coachBusy ? 'disabled' : ''}>Fragen</button>
+    <p class="muted small">Claude Haiku, geschätzt unter 0,1 Cent pro Frage${spent ? ` · bisher ${centText(spent)}` : ''}. ${hist.length ? '<button class="btn small" id="co-clear">Verlauf löschen</button>' : ''}</p>`;
+  const ta = $('#co-text', root);
+  $$('[data-cc]', root).forEach(b => { b.onclick = () => coachAsk(root, COACH_CHIPS[b.dataset.cc].replace(/^\S+\s/, '')); });
+  $('#co-send', root).onclick = () => { cancelDictation(); coachAsk(root, ta.value); };
+  const mic = $('#co-mic', root);
+  if (mic) micToggle(mic, '🎙 Erzähl mir, was los ist', t => coachAsk(root, t), live => { ta.value = live || ''; }, 'de-DE');
+  $$('[data-cp]', root).forEach(b => { b.onclick = () => { const [i, j] = b.dataset.cp.split('-').map(Number); speak(last[i].practice[j].t); }; });
+  const again = $('#co-again', root);
+  if (again) again.onclick = () => coachSpeak(last[last.length - 1]);
+  const clr = $('#co-clear', root);
+  if (clr) clr.onclick = () => { save('sl.coach.' + settings.lang, []); views.coach(root); };
+};
+
 async function autoSync() {
   // Laufenden Auto-Modus nicht durch Neuaufbau abbrechen – grade() arbeitet ohnehin mit dem neuen state
   if (await syncNow() && !driveRun) route();
@@ -7604,10 +7966,10 @@ function route() {
   const [name, arg] = location.hash.slice(1).split('/');
   let view = views[name] ? name : 'home';
   if (view === 'talk' && talkLocked() && arg !== 'setup') view = 'locked';
-  if (view === 'speak' && talkLocked()) view = 'locked';
+  if ((view === 'speak' || view === 'coach') && talkLocked()) view = 'locked';
   applyLock();
   activeStep = view === 'builder' || view === 'grammar' || view === 'here' ? 'islands' : view === 'texts' || view === 'read' || view === 'dialog' ? 'listen' : view === 'talk' || view === 'speak' ? 'talk' : STEPS.some(s => s.key === view) ? view : null;
-  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' || view === 'speak' ? 'home' : view === 'dialog' ? 'listen' : view;
+  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' || view === 'speak' || view === 'coach' ? 'home' : view === 'dialog' ? 'listen' : view;
   $$('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const root = $('#view');
   views[view](root, arg);

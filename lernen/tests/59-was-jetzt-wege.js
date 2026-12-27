@@ -1,5 +1,6 @@
 // Browser-Test (Playwright): „Was jetzt?“ mit zwei schnellen Wegen + abgelehnter Schlüssel (27.12.2026). Claude-API nachgebaut.
-// 1) 📖 Kurz meine Geschichte: Stand ansagen, nach Pause aufwärmen, Übung „Sag es selbst“, danach „Noch eine“ = „Was passiert dann?“.
+// 1) 📖 Kurz meine Geschichte (Umbau 27.12.): hören → nachsprechen → Ja/Nein → eins von beiden → W-Frage; falsch → erst Tipp, dann Lösung;
+//    Stufen pro Satz gemerkt, „Noch eine“ macht mit den nächsten Sätzen weiter; 🪶 Leichter/🐢 Langsamer über Knöpfe und Chat.
 // 2) 📍 Wo bin ich: Lage → Claude-Aufgaben nur über Ton → neue Wörter in die Karten.
 // 3) Schlüssel abgelehnt (401): keine Fehlermeldung, Abfrage mit bekannten Wörtern läuft trotzdem, Hinweis mit Link.
 // 4) Einstellungen: Nicht-Claude-Text im Schlüsselfeld wird nicht gespeichert.
@@ -27,7 +28,8 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
         const key = [...document.querySelectorAll('.drive-phase,.drive-text')].map(e => e.textContent).join('|');
         if (key === window.__lastKey) { setTimeout(() => !ab && r.onend && r.onend(), 3000); return; }
         window.__lastKey = key;
-        setTimeout(() => { if (ab) return; r.onspeechstart && r.onspeechstart(); r.onresult && r.onresult({ results: [Object.assign([{ transcript: 'ciao' }], { isFinal: true })] }); setTimeout(() => !ab && r.onend && r.onend(), 30); }, 40);
+        const ans = (window.__ans || {})[q('#qs-text')] || 'ciao';
+        setTimeout(() => { if (ab) return; r.onspeechstart && r.onspeechstart(); r.onresult && r.onresult({ results: [Object.assign([{ transcript: ans }], { isFinal: true })] }); setTimeout(() => !ab && r.onend && r.onend(), 30); }, 40);
       }, 20);
       r.stop = r.abort = () => { ab = true; setTimeout(() => r.onend && r.onend(), 20); };
     };
@@ -38,6 +40,11 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: H });
     if (mode === 'bad') return r.fulfill({ status: 401, headers: H, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) });
     const body = JSON.parse(r.request().postData());
+    if (/comprehension questions/.test(JSON.stringify(body.system))) {
+      const it = (i, who) => ({ i, yn_q: who + ' c\'è?', yn_a: 'sì', yn_full: 'Sì, ' + who + ' c\'è.', or_q: who + ' o Anna?', or_a: who, wh_q: 'Chi c\'è nella frase ' + i + '?', wh_a: who + ' c\'è.', wh_key: who, hint: 'Denk an ' + who + '.' });
+      const q = { items: [it(0, 'Luigi'), it(1, 'Mario'), it(2, 'Mario'), it(3, 'Luigi'), it(4, 'Giocano')] };
+      return r.fulfill({ status: 200, headers: H, body: JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(q) }], stop_reason: 'end_turn', usage: { input_tokens: 500, output_tokens: 900 } }) });
+    }
     const data = { intro: 'Schön, eine Runde im Park!', items: [
       { kind: 'word', ask: 'Was heißt der Baum?', t: 'la panchina verde', de: 'die grüne Bank', known: false },
       { kind: 'word', ask: 'Was heißt der Hund?', t: 'il cane', de: 'der Hund', known: true },
@@ -60,20 +67,35 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
   if (!(await p.$('#co-story')) || !(await p.$('#co-here'))) fail('Zwei Wege fehlen bei „Was jetzt?“');
 
   // 1) Kurz meine Geschichte
+  await p.evaluate(() => { window.__ans = { 'Luigi c\'è?': 'sì', 'Luigi o Anna?': 'Luigi', 'Chi c\'è nella frase 0?': 'Luigi', 'Mario c\'è?': 'no no', 'Mario o Anna?': 'Mario' }; });
   await p.click('#co-story');
-  await p.waitForSelector('#qs-after:not([hidden])', { timeout: 90000 });
+  await p.waitForSelector('#qs-after:not([hidden])', { timeout: 150000 });
   let said = await p.evaluate(() => __said.slice());
-  console.log('Geschichte:', said.slice(0, 6).join(' / '));
-  if (!/Du warst bei Stück 2 von 2\. Letztes Mal vor 2 Tagen/.test(said[0] || '')) fail('Stand nicht angesagt: ' + said[0]);
-  if (!said.includes('de: Zum Reinkommen, hör erst mal zu.')) fail('Kein Aufwärmen nach Pause');
-  if (!said.some(x => /du sagst es auf Italienisch/.test(x))) fail('Übung „Sag es selbst“ fehlt');
-  await p.evaluate(() => { __said.length = 0; });
+  const quiz = await p.evaluate(() => books()[0].chapters[0].quiz);
+  console.log('Geschichte:', said.join(' / ').slice(0, 900));
+  console.log('Stufen:', JSON.stringify(quiz.lv), 'pos', quiz.pos);
+  if (!said.includes("it: Luigi c'è?") || !said.includes("it: Luigi o Anna?") || !said.includes("it: Chi c'è nella frase 0?")) fail('Fragen-Leiter fehlt');
+  if (quiz.lv[0] !== 3) fail('Satz 0 nicht bis Stufe 3');
+  if (!said.includes('de: Denk an Mario.')) fail('Kein Lehrer-Tipp vor der Lösung');
+  if (quiz.lv[1] !== undefined && quiz.lv[1] !== 0) fail('Satz 1 trotz falscher Antwort hochgestuft');
+  const iTip = said.indexOf('de: Denk an Mario.'), iSol = said.indexOf("it: Sì, Mario c'è.");
+  if (!(iSol > iTip)) fail('Lösung nicht nach dem Tipp');
+  const firstDe = said.find(x => x.startsWith('de: '));
+  console.log('Erste Ansage:', firstDe);
+  // Noch eine: nächste Sätze, 🪶 Leichter über den Chat
+  await p.evaluate(() => { __said.length = 0; window.__lastKey = ''; });
   await p.click('#qs-more');
-  await p.waitForFunction(() => __said.some(x => /Noch eine, oder weiter/.test(x)), null, { timeout: 90000 });
-  said = await p.evaluate(() => __said.slice());
-  console.log('Noch eine:', said.slice(0, 4).join(' / '));
-  if (said.some(x => /Du warst bei/.test(x))) fail('Stand bei „Noch eine“ wiederholt');
-  if (!said.some(x => /Was passiert dann\?/.test(x))) fail('Zweite Übung nicht „Was passiert dann?“');
+  await p.waitForFunction(() => __said.some(x => /Hör|Pass auf|Hier/.test(x)) || __said.length > 3, null, { timeout: 30000 });
+  await p.click('#chat-fab');
+  await p.fill('#ch-in', 'bitte langsamer');
+  await p.click('#ch-send');
+  const slow = await p.evaluate(() => [load('sl.quickopt', {}).slow, document.querySelector('#qs-tune [data-q="slow"]').classList.contains('on')]);
+  console.log('Langsamer per Chat:', JSON.stringify(slow));
+  if (!slow[0] || !slow[1]) fail('Chat-Befehl „langsamer“ nicht umgesetzt');
+  await p.click('#ch-x');
+  await p.waitForSelector('#qs-after:not([hidden])', { timeout: 150000 });
+  const q2 = await p.evaluate(() => books()[0].chapters[0].quiz);
+  console.log('Nach Runde 2: pos', q2.pos, JSON.stringify(q2.lv));
 
   // 2) Wo bin ich
   await p.goto(URL + '#coach/here');

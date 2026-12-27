@@ -454,7 +454,7 @@ function speak(text, opts = {}) {
   // Klammerzusätze nicht vorlesen, „a / b“ als kurze Pause statt „Schrägstrich“
   const clean = text.replace(/\(.*?\)/g, '').replace(/\s*\/\s*/g, ', ').trim();
   // Rückmeldung 24.12.2026: Wörter und Sätze der Lernsprache mit Google-Stimme, wenn ein Schlüssel da ist
-  if (gttsOn() && clean && opts.lang !== 'de' && !opts.voice && !opts.pitch) { speakGoogle(clean, opts, speakSeq); return; }
+  if (gttsOn() && clean && !opts.voice && !opts.pitch) { speakGoogle(clean, opts, speakSeq); return; }
   speakDevice(clean, opts);
 }
 // Google-Ton abspielen; bei Fehler, ohne Netz (und nicht gespeichert) oder zu langsam: Handy-Stimme
@@ -462,6 +462,10 @@ const GTTS_WAIT_MS = 2500;
 let gttsWarned = false;
 // Eine feste Stimme für Wörter und Sätze (dieselbe wie der Erzähler der Geschichten)
 async function gttsWordVoice() { const vs = await gttsVoices(); return vs.m.find(n => /Charon/.test(n)) || vs.m[0]; }
+// Deutsch (Ansagen, Bedeutungen) seit 27.12.2026 auch mit Google – Rückmeldung Ricky: Handy-Stimme „monoton, genervt“.
+// Chirp-3-HD-Stimme „Achird“ (bei Google als freundlich beschrieben), sonst „Sulafat“ (warm), sonst die erste männliche.
+const GTTS_DE_PREF = ['Achird', 'Sulafat', 'Puck'];
+async function gttsDeVoice() { const vs = await gttsVoices('de-DE'); const all = vs.m.concat(vs.f); return GTTS_DE_PREF.map(n => all.find(x => x.includes(n))).find(Boolean) || vs.m[0]; }
 async function speakGoogle(text, opts, seq) {
   let finished = false;
   const done = () => { if (!finished) { finished = true; opts.onend && opts.onend(); } };
@@ -472,7 +476,7 @@ async function speakGoogle(text, opts, seq) {
   };
   let url;
   try {
-    url = await Promise.race([gttsWordVoice().then(v => gttsClip(text, v)), wait(GTTS_WAIT_MS).then(() => null)]);
+    url = await Promise.race([(opts.lang === 'de' ? gttsDeVoice() : gttsWordVoice()).then(v => gttsClip(text, v)), wait(GTTS_WAIT_MS).then(() => null)]);
   } catch (e) { return fallback(e.message); }
   if (!url) return fallback(''); // zu langsam: diesmal Handy-Stimme, der Ton lädt im Hintergrund weiter und ist beim nächsten Mal da
   if (seq !== speakSeq) return done();
@@ -2675,8 +2679,8 @@ async function gttsFetch(path, body) {
   return j;
 }
 // Chirp-3-HD-Stimmen der Lernsprache, nach Geschlecht, einmal pro Gerät geholt
-async function gttsVoices() {
-  const code = langCode(), ck = 'sl.gvoices.' + code, have = load(ck, null);
+async function gttsVoices(code = langCode()) {
+  const ck = 'sl.gvoices.' + code, have = load(ck, null);
   if (have && have.m && have.f) return have;
   const j = await gttsFetch('voices?languageCode=' + code);
   const vs = (j.voices || []).filter(v => /Chirp3-HD/.test(v.name) && (v.languageCodes || []).includes(code)).sort((a, b) => a.name.localeCompare(b.name));
@@ -2706,7 +2710,7 @@ function gttsClip(text, voice) {
   if (!gttsMem.has(k)) gttsMem.set(k, (async () => {
     let b64 = await ttsDB.get(k).catch(() => null);
     if (!b64) {
-      const j = await gttsFetch('text:synthesize', { input: { text }, voice: { languageCode: langCode(), name: voice }, audioConfig: { audioEncoding: 'MP3' } });
+      const j = await gttsFetch('text:synthesize', { input: { text }, voice: { languageCode: voice.split('-').slice(0, 2).join('-'), name: voice }, audioConfig: { audioEncoding: 'MP3' } });
       b64 = j.audioContent;
       const u = load('sl.ttschars', {}), mo = new Date().toISOString().slice(0, 7);
       u[mo] = (u[mo] || 0) + text.length; save('sl.ttschars', u);
@@ -3907,7 +3911,7 @@ async function driveHear(...args) {
 }
 // Display wach halten – Chrome stoppt Sprachausgabe/-erkennung bei ausgeschaltetem Display
 async function driveWake() {
-  const fab = $('#chat-fab'); if (fab) fab.hidden = true; // Chat-Knopf verdeckt sonst Ton-Runden-Knöpfe
+  const fab = $('#chat-fab'); if (fab && !(driveRun && driveRun.ctl)) fab.hidden = true; // Chat-Knopf verdeckt sonst Ton-Runden-Knöpfe (steuerbare Runden behalten ihn)
   try { if (driveRun && navigator.wakeLock) driveRun.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (driveRun && document.visibilityState === 'visible') driveWake(); });
@@ -7983,10 +7987,15 @@ function audioPanel(prefix, extra = '') {
     </div>`;
 }
 // Startet eine Ton-Runde im Panel; fn bekommt Hilfsfunktionen. Ergebnis: true = zu Ende, false = abgebrochen/verlassen.
-async function audioSession(root, prefix, fn) {
+// opts.ctl: Runde lässt sich über Knöpfe/Chat steuern (quizCmd): nochmal, leichter, langsamer
+async function audioSession(root, prefix, fn, opts = {}) {
   driveStop();
-  const run = driveRun = { stop: false, paused: false, abort: null, wake: null, skip: false };
+  const run = driveRun = { stop: false, paused: false, abort: null, wake: null, skip: false, again: false, ctl: !!opts.ctl };
   listening = true;
+  // 🐢 Langsamer: Sprechtempo nur für diese Runde senken (nicht gespeichert, am Ende zurück)
+  const baseRate = settings.rate;
+  run.setRate = () => { settings.rate = load('sl.quickopt', {}).slow ? (baseRate || 1) * 0.8 : baseRate; };
+  if (run.ctl) run.setRate();
   const set = (id, t) => { const e = $(id, root); if (e) e.textContent = t || ''; };
   const paint = (phase, t, de, live) => {
     set(`#${prefix}-phase`, phase); set(`#${prefix}-text`, t); set(`#${prefix}-de`, de); set('#dv-heard', '');
@@ -8000,7 +8009,7 @@ async function audioSession(root, prefix, fn) {
   $(`#${prefix}-end`, root).onclick = () => { run.stop = true; run.abort && run.abort(); };
   await driveWake();
   const alive = () => driveRun === run && !run.stop;
-  const cut = () => !alive() || run.paused || run.skip;
+  const cut = () => !alive() || run.paused || run.skip || run.again || run.easier;
   const gap = ms => new Promise(res => { const end = () => { clearTimeout(t); if (run.abort === end) run.abort = null; res(); }; const t = setTimeout(end, ms); run.abort = end; });
   const k = {
     run, paint, alive, cut, gap,
@@ -8038,14 +8047,15 @@ async function audioSession(root, prefix, fn) {
           btnP.textContent = 'Pause';
         }
         if (!alive()) return;
-        run.skip = false;
+        run.skip = false; run.again = false;
         await f();
-      } while (run.paused && alive());
-      run.skip = false;
+      } while ((run.paused || run.again) && alive()); // 🔁 Nochmal: Schritt von vorn
+      run.skip = false; run.again = false;
     },
   };
   let ok = false;
   try { await fn(k); ok = alive(); } finally {
+    settings.rate = baseRate;
     const still = driveRun === run;
     driveStop();
     persist();
@@ -8055,107 +8065,198 @@ async function audioSession(root, prefix, fn) {
   return ok;
 }
 
-// ---- (1) 📖 Kurz meine Geschichte: Stand ansagen, nach Pausen aufwärmen, eine kurze Übung (Leiter: sagen → was kommt dann → erzählen)
-const QUICK_KINDS = [
-  { id: 'say', title: 'Sag es selbst', intro: 'Ich sage es auf Deutsch, du sagst es auf Italienisch.' },
-  { id: 'next', title: 'Was passiert dann?', intro: 'Was passiert dann? Ich sage einen Satz, du sagst den nächsten.' },
-  { id: 'tell', title: 'Erzähl das Stück', intro: 'Hör das letzte Stück, dann erzählst du es selbst.' },
-];
-function quickStoryPlan(ct, kindIdx) {
-  const { book, ch } = ct, chunks = chainChunks(ch), c = ch.chain || {};
-  const learned = c.k ? c.k : c.runs ? chunks.length : 0; // so viele Stücke schon geübt
-  const pool = learned ? chunks.slice(0, learned).flat() : chunks[0];
-  const lastChunk = chunks[Math.max(0, learned - 1)];
-  const last = Math.max(c.ts || 0, c.done || 0, (ch.retell && ch.retell.ts) || 0, ch.readTs || 0);
-  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
-  const lang = LANGS[settings.lang].name;
-  let status = `${book.title}, ${ch.title}. `;
-  status += !learned ? 'Du fängst mit dem ersten Stück an.' : c.k ? `Du warst bei Stück ${c.k + 1} von ${chunks.length}.` : `Du hast das Kapitel schon ${c.runs === 1 ? 'einmal' : c.runs + ' Mal'} ganz erzählt.`;
-  if (days >= 1) status += ` Letztes Mal vor ${days === 1 ? 'einem Tag' : days + ' Tagen'}.`;
-  // ohne Geübtes: erst „Sag es selbst“ (nach Anhören); „Was kommt dann“ braucht mindestens 2 Sätze
-  let kind = QUICK_KINDS[kindIdx % QUICK_KINDS.length];
-  if (!learned && kind.id === 'tell') kind = QUICK_KINDS[0];
-  if (kind.id === 'next' && pool.length < 2) kind = QUICK_KINDS[0];
-  return { book, ch, chunks, pool, lastChunk, learned, days, status, kind, lang, warm: !learned || days === null || days >= 1 };
+// ---- (1) 📖 Kurz meine Geschichte (Umbau 27.12.2026, Rückmeldung Ricky)
+// Vorher: „Was passiert dann?“ verlangte den nächsten Satz auswendig, Aufwärmen ohne Pause, monotone gleiche Ansagen.
+// Jetzt: nie etwas aus dem Nichts sagen müssen – die Antwort steckt in der Frage. Pro Runde 2–3 Sätze der Geschichte:
+// ① hören (Lernsprache + Deutsch) → nachsprechen (Piep, wartet bis gesprochen; Stille → nochmal vorsagen statt weiterrennen)
+// ② Ja/Nein-Frage („Luigi vive in Toscana?“ → „Sì“) ③ eins von beiden („triste o felice?“ → „triste“) ④ kleine W-Frage
+// („Chi è triste?“ → „Mario è triste“). Schwerer erst, wenn das Leichte sitzt: Stufe pro Satz in ch.quiz.lv (grobe Prüfung
+// der erkannten Antwort); falsch/still → Lösung hören, nachsprechen, Rest der Stufen für diesen Satz kommt nächstes Mal.
+// Fragen schreibt Claude Haiku einmal pro Kapitel (geschätzt unter 1 Cent), danach gespeichert und kostenlos.
+// Ohne Schlüssel: nur hören + nachsprechen. Steuerung: 🐢 Langsamer, ⏳ Mehr Zeit, 🔁 Nochmal, 🪶 Leichter (Knöpfe + 💬 Chat).
+const QUIZ_SCHEMA = { type: 'object', additionalProperties: false, required: ['items'], properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false,
+  required: ['i', 'yn_q', 'yn_a', 'yn_full', 'or_q', 'or_a', 'wh_q', 'wh_a', 'wh_key', 'hint'], properties: {
+    i: { type: 'integer' }, yn_q: { type: 'string' }, yn_a: { type: 'string', enum: ['sì', 'no', 'yes'] }, yn_full: { type: 'string' },
+    or_q: { type: 'string' }, or_a: { type: 'string' }, wh_q: { type: 'string' }, wh_a: { type: 'string' }, wh_key: { type: 'string' }, hint: { type: 'string' } } } } } };
+async function chapterQuiz(book, ch) {
+  if (ch.quiz && ch.quiz.items && ch.quiz.items.length) return ch.quiz;
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  const r = await callClaude(`You make very easy spoken comprehension questions for a German beginner (level ${talkStage().id}) who listens to a ${lang} story. The answer must always be contained in the question, so the learner never has to remember anything by heart.
+For EVERY numbered sentence write, in ${lang}, short and natural (max. ~7 words per question):
+- yn_q: a yes/no question about this sentence; yn_a: ${settings.lang === 'it' ? '"sì" or "no"' : '"yes" or "no"'} (mix both over the chapter); yn_full: short full answer, e.g. "Sì, Luigi vive in Toscana." / "No, Mario è triste."
+- or_q: an either-or question offering the right word and one wrong word, e.g. "Mario è triste o felice?"; or_a: just the right word(s).
+- wh_q: a simple who/what/where question whose answer is a short sentence with words from the question, e.g. "Chi è triste?"; wh_a: the short answer sentence, e.g. "Mario è triste."; wh_key: the 1–2 key words that must appear in a good answer, e.g. "Mario".
+- hint: a German teacher's tip for when the learner is stuck on this sentence, du-Form, max. 2 short sentences, spoken aloud: a vivid picture to imagine, a memory hook, a related word the learner may know, or what happened just before in the story (e.g. "Stell dir Mario allein am Fenster vor – triste klingt wie traurig."). Word relations must be TRUE (e.g. triste ~ trist, villaggio ~ Village) – if you are not sure, use a picture or the story context instead; never invent an etymology. Do not give away the answer word directly.
+Use only everyday words from the story. Numbers as words.`,
+    [{ role: 'user', content: ch.sentences.map((x, i) => `${i}: ${x.t}`).join('\n') }], QUIZ_SCHEMA, 8000, { model: SPEAK_MODEL, effort: 'low' });
+  ch.quiz = { items: (r.data.items || []).filter(x => ch.sentences[x.i]), lv: {}, pos: 0, cost: r.cost };
+  book.ts = Date.now(); persist();
+  return ch.quiz;
+}
+// Grobe Prüfung der gesprochenen Antwort (Spracherkennung ist ungenau, darum großzügig)
+function quizNorm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function quizHit(heard, want, yn) {
+  const h = ' ' + quizNorm(heard) + ' ';
+  if (!h.trim()) return null; // nichts gehört
+  if (yn) { const w = quizNorm(want); const yes = /\b(si|yes|yeah|certo|esatto)\b/.test(h), no = /\bno\b/.test(h); return w === 'no' ? no && !yes : yes && !no; }
+  const keys = quizNorm(want).split(' ').filter(x => x.length > 2);
+  return keys.length ? keys.every(k => h.includes(k.slice(0, Math.max(3, k.length - 1)))) : h.includes(quizNorm(want));
+}
+// Wie ein Mensch, der dabei ist: abwechselnde, kurze Sätze; Lob nur, wenn die Antwort passte
+const QUIZ_SAY = {
+  start: ['Okay, kurz in deine Geschichte.', 'Na, dann los. Ganz entspannt.', 'Schön, dass du da bist. Kurz und locker.', 'Komm, wir machen ein kleines Stück.'],
+  back: ['Lange nicht gehört. Erst mal nur reinhören.', 'Kurz auffrischen, ganz ohne Druck.', 'Wir hören erst mal rein.'],
+  listen: ['Hör mal.', 'Pass auf.', 'Hier.', 'Hör zu.', ''],
+  repeat: ['Sag du mal.', 'Jetzt du.', 'Sprich mit.', 'Einfach nachsagen.', 'Du bist dran.'],
+  again: ['Ich sag es nochmal, ganz ruhig.', 'Nochmal, langsam.', 'Hör nochmal hin.'],
+  good: ['Genau.', 'Ja, super.', 'Richtig.', 'Passt.', 'Sehr gut.', 'Stimmt.'],
+  near: ['Fast. So heißt es:', 'Knapp. Hör mal:', 'Beinahe. Richtig ist:'],
+  silent: ['Kein Problem. Die Antwort ist:', 'Macht nichts. Hör mal:', 'Alles gut. So geht es:'],
+  copy: ['Sag es einfach nach.', 'Nachsagen reicht.', 'Einmal nachsagen.'],
+  questions: ['Jetzt ein paar leichte Fragen. Die Antwort steckt immer in der Frage.', 'Und jetzt ein paar Fragen dazu. Ein Wort reicht.', 'Kleine Fragen. Ganz einfach.'],
+  end: ['Das war\'s schon. Vielleicht schaffst du noch eine?', 'Fertig für jetzt. Noch eine kleine Runde?', 'Gut gemacht. Wenn du magst, noch eine.', 'Schon vorbei. Lust auf noch eine?'],
+  endHard: ['Für heute reicht das. Nächstes Mal wird es leichter.', 'Okay, das war viel. Beim nächsten Mal sitzt mehr.'],
+};
+const quizLast = {};
+function quizLine(kind) { const a = QUIZ_SAY[kind]; let x; do { x = a[Math.floor(Math.random() * a.length)]; } while (a.length > 1 && x === quizLast[kind]); quizLast[kind] = x; return x; }
+// Nächste 2–3 Sätze, die noch nicht ganz sitzen (Stufe < 3), ab der gemerkten Stelle
+function quizPick(ch, quiz, n = 3) {
+  const S = ch.sentences, lv = quiz.lv || {}, total = S.length;
+  const out = [];
+  for (let k = 0; k < total && out.length < n; k++) { const i = ((quiz.pos || 0) + k) % total; if ((lv[i] || 0) < 3 && wordCount(S[i].t) > 1) out.push(i); }
+  return out.sort((a, b) => a - b);
 }
 function quickStoryView(root) {
   const ct = chainTarget();
   if (!ct) { root.innerHTML = `<h1>📖 Kurz meine Geschichte</h1><p>Du hast noch keine Geschichte.</p><a class="btn primary big" href="#read">📖 Geschichte aussuchen</a>`; return; }
-  const q = load('sl.quick', { n: 0 });
-  const p = quickStoryPlan(ct, q.n || 0);
+  const { book, ch } = ct, S = ch.sentences;
+  const opt = Object.assign({ slow: false, time: false }, load('sl.quickopt', {}));
   root.innerHTML = `<div class="row between small"><a href="#coach">‹ Was jetzt?</a><a href="${ct.href}">🎧 Mitsprechen</a></div>
     <h1>📖 Kurz meine Geschichte</h1>
-    <p class="muted small" id="qs-status">${esc(p.status)}</p>
-    ${audioPanel('qs', `<div id="qs-after" hidden style="margin-top:10px">
+    <p class="muted small" id="qs-status">${esc(book.title)} · ${esc(ch.title)}</p>
+    ${audioPanel('qs', `<div class="chips" id="qs-tune" style="margin-top:8px">
+        <button class="chip ${opt.slow ? 'on' : ''}" data-q="slow">🐢 Langsamer</button><button class="chip ${opt.time ? 'on' : ''}" data-q="time">⏳ Mehr Zeit</button>
+        <button class="chip" data-q="again">🔁 Nochmal</button><button class="chip" data-q="easier">🪶 Leichter</button></div>
+      <div id="qs-after" hidden style="margin-top:10px">
       <button class="btn primary big" id="qs-more" style="width:100%">🔁 Noch eine</button>
-      <a class="btn big" href="${ct.href}" id="qs-chain" style="display:block;margin-top:8px;text-align:center">🎧 Weiter mitsprechen</a>
+      <a class="btn big" href="${ct.href}" id="qs-chain" style="display:block;margin-top:8px;text-align:center">🎧 Mitsprechen (frei erzählen)</a>
       <a class="btn small" href="#coach" style="margin-top:8px">Fertig</a></div>`)}
-    <p class="muted small">Etwa 1–2 Minuten, nur Ton. Nichts wird bewertet, kostenlos.</p>`;
-  const S = p.ch.sentences;
-  const go = async (plan, first) => {
+    <p class="muted small" id="qs-note">Etwa 2 Minuten, nur Ton. Ein Wort reicht als Antwort.</p>`;
+  $$('#qs-tune [data-q]', root).forEach(b => { b.onclick = () => quizCmd(b.dataset.q); });
+  const go = async first => {
     $('#qs-after', root).hidden = true;
-    const done = await audioSession(root, 'qs', async k => {
-      if (first) {
-        await k.step(async () => { k.paint('Dein Stand', '', plan.status); await k.sayDe(plan.status); });
-        // In Schwung kommen: die letzten Sätze einmal hören (mit Deutsch), nach Pausen oder ganz am Anfang
-        if (plan.warm) {
-          const warm = plan.learned ? plan.pool.slice(-4) : plan.chunks[0];
-          await k.step(async () => {
-            k.paint('Zum Reinkommen', '', ''); await k.sayDe('Zum Reinkommen, hör erst mal zu.');
-            for (const i of warm) { if (k.cut()) return; k.paint('Hör zu', S[i].t, S[i].de); await k.sayLine(plan.book, S[i], S[i + 1]); await k.sayDe(S[i].de); }
-          });
-        }
-      }
-      if (!k.alive()) return;
-      const kind = plan.kind;
-      await k.step(async () => { k.paint(kind.title, '', ''); await k.sayDe(kind.intro); });
-      if (kind.id === 'say') {
-        const pick = (plan.learned ? shuffle(plan.pool) : plan.pool).slice(0, 3);
-        for (const i of pick) {
-          if (!k.alive()) break;
-          await k.step(async () => {
-            k.paint(kind.title, '', S[i].de); await k.sayDe(S[i].de);
-            k.paint(kind.title, '', S[i].de, true); await k.turn(CHAIN_HINT_MS);
-            if (k.cut()) return;
-            k.paint('So geht es', S[i].t, S[i].de); await k.sayLine(plan.book, S[i]);
-          });
-        }
-      } else if (kind.id === 'next') {
-        const starts = plan.pool.filter(i => plan.pool.includes(i + 1));
-        const from = starts[Math.floor(Math.random() * Math.max(1, starts.length - 2))] || starts[0];
-        const pairs = starts.filter(i => i >= from).slice(0, 3);
-        for (const i of pairs) {
-          if (!k.alive()) break;
-          await k.step(async () => {
-            k.paint(kind.title, S[i].t, S[i].de); await k.sayLine(plan.book, S[i]);
-            k.paint('Und dann?', S[i].t, '', true); await k.turn(CHAIN_HINT_MS);
-            if (k.cut()) return;
-            k.paint('So geht es weiter', S[i + 1].t, S[i + 1].de); await k.sayLine(plan.book, S[i + 1]); await k.sayDe(S[i + 1].de);
-          });
-        }
-      } else {
-        const idx = plan.lastChunk;
-        await k.step(async () => {
-          for (const i of idx) { if (k.cut()) return; k.paint('Hör zu', S[i].t, S[i].de); await k.sayLine(plan.book, S[i], S[i + 1]); }
-          if (k.cut()) return;
-          k.paint('Jetzt du: erzähl das Stück', '', ''); await k.sayDe('Jetzt du. Erzähl das Stück.');
-          k.paint('Jetzt du: erzähl das Stück', '', '', true); await k.turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, 60000);
-          if (k.cut()) return;
-          for (const i of idx) { if (k.cut()) return; k.paint('Zum Vergleich', S[i].t, S[i].de); await k.sayLine(plan.book, S[i], S[i + 1]); }
-        });
-      }
-      if (k.alive()) { k.paint('Geschafft', '', 'Noch eine, oder weiter mitsprechen?'); await k.sayDe('Gut gemacht. Noch eine, oder weiter mitsprechen.'); }
-    });
-    if (!location.hash.startsWith('#coach/story')) return;
-    if (done) {
-      const s = load('sl.quick', { n: 0 }); s.n = (s.n || 0) + 1; s.ts = Date.now(); save('sl.quick', s);
-      dayLog().quick = (dayLog().quick || 0) + 1; addXP(2); persist();
+    let quiz = null;
+    if (talkCfg.key && !keyBad()) {
+      $('#qs-phase', root).textContent = ch.quiz ? '' : '🤖 Fragen werden vorbereitet …';
+      try { quiz = await chapterQuiz(book, ch); } catch (e) { if (!isKeyError(e.message)) toast(e.message + ' – heute nur hören und nachsprechen.'); }
+      if (!location.hash.startsWith('#coach/story')) return;
     }
+    if (!quiz) { ch.quiz = ch.quiz || { items: [], lv: {}, pos: 0 }; quiz = ch.quiz; $('#qs-note', root).textContent = 'Ohne Claude-Schlüssel heute nur hören und nachsprechen (kostenlos).'; }
+    const byI = Object.fromEntries((quiz.items || []).map(x => [x.i, x]));
+    quiz.lv = quiz.lv || {};
+    if (!quizPick(ch, quiz).length) { quiz.lv = {}; quiz.pos = 0; } // alles sitzt → von vorn, nächste Runde
+    const pick = quizPick(ch, quiz);
+    const last = Math.max((ch.chain && ch.chain.ts) || 0, quiz.ts || 0, ch.readTs || 0);
+    const away = last && Date.now() - last > 86400000;
+    let wrong = 0;
+    const done = await audioSession(root, 'qs', async k => {
+      const f = () => (load('sl.quickopt', {}).time ? 1.7 : 1); // Zeitfenster
+      const listenSent = async i => { k.paint('Hör zu', S[i].t, S[i].de); await k.sayLine(book, S[i]); await k.sayDe(S[i].de); };
+      // Nachsprechen: wartet, bis gesprochen wurde; Stille → einmal nochmal vorsagen
+      const repeatSent = async (i, line = 'repeat') => {
+        for (let t = 0; t < 2 && !k.cut(); t++) {
+          k.paint(quizLine(t ? 'again' : line), S[i].t, S[i].de, true);
+          const heard = await k.turn((4000 + 400 * wordCount(S[i].t)) * f(), 1800 * f(), DRIVE_TALK_MAX * f());
+          if (heard || k.cut()) return;
+          await k.sayDe(quizLine('again')); await k.sayLine(book, S[i]);
+        }
+      };
+      // Hängt es, hilft zuerst ein Lehrer-Tipp (Bild, Eselsbrücke, Zusammenhang) und ein zweiter Versuch, dann erst die Lösung
+      const ask = async (q, want, full, yn, hint) => {
+        k.paint('Frage', q, '', true);
+        await k.sayIt(q);
+        if (k.cut()) return false;
+        let heard = await k.turn(6000 * f(), 1500 * f());
+        if (k.cut()) return false;
+        let ok = quizHit(heard, want, yn);
+        if (!ok && hint && !k.run.hintUsed) {
+          k.run.hintUsed = true; // ein Tipp pro Satz reicht
+          k.paint('Tipp', q, hint);
+          await k.sayDe(hint); if (k.cut()) return false;
+          await k.sayIt(q); if (k.cut()) return false;
+          k.paint('Frage', q, hint, true);
+          heard = await k.turn(6000 * f(), 1500 * f());
+          if (k.cut()) return false;
+          ok = quizHit(heard, want, yn);
+        }
+        if (ok) { k.paint(quizLine('good'), full, ''); await k.sayDe(quizLine('good')); await k.sayIt(full); return true; }
+        k.paint(ok === null ? 'Macht nichts' : 'Fast', full, '');
+        await k.sayDe(quizLine(ok === null ? 'silent' : 'near')); await k.sayIt(full);
+        k.paint(quizLine('copy'), full, '', true);
+        await k.turn(4000 * f(), 1500 * f());
+        return false;
+      };
+      await k.step(async () => { k.paint('', '', ''); await k.sayDe(first ? quizLine(away ? 'back' : 'start') : quizLine('listen') || 'Weiter geht\'s.'); });
+      for (const i of pick) {
+        if (!k.alive()) break;
+        k.run.easier = false; k.run.hintUsed = false;
+        const basic = async () => { await k.step(async () => { const l = quizLine('listen'); if (l) await k.sayDe(l); await listenSent(i); }); await k.step(async () => { await repeatSent(i); }); };
+        // 🪶 Leichter: diesen Satz nur nochmal hören und nachsagen, Fragen erst nächstes Mal
+        const easy = async () => { k.run.easier = false; quiz.lv[i] = 0; persist(); await basic(); };
+        await basic();
+        if (k.run.easier) { await easy(); continue; }
+        const q = byI[i];
+        if (!q) continue;
+        if (pick.indexOf(i) === 0) await k.step(async () => { await k.sayDe(quizLine('questions')); });
+        const stages = [[q.yn_q, q.yn_a, q.yn_full, true, q.hint], [q.or_q, q.or_a, q.or_a, false, q.hint], [q.wh_q, q.wh_key || q.wh_a, q.wh_a, false, q.hint]];
+        for (let st = quiz.lv[i] || 0; st < 3 && k.alive() && !k.run.easier; st++) {
+          let ok = false;
+          await k.step(async () => { ok = await ask(...stages[st]); });
+          if (k.run.easier) break;
+          if (!ok) { wrong++; break; }
+          quiz.lv[i] = st + 1;
+        }
+        if (k.run.easier) await easy();
+        persist();
+      }
+      if (k.alive()) { const l = quizLine(wrong > pick.length ? 'endHard' : 'end'); k.paint('Geschafft', '', l); await k.sayDe(l); }
+    }, { ctl: true });
+    if (!location.hash.startsWith('#coach/story')) return;
+    if (done && pick.length) { quiz.pos = (pick[pick.length - 1] + 1) % S.length; quiz.ts = Date.now(); dayLog().quick = (dayLog().quick || 0) + 1; addXP(2); book.ts = Date.now(); persist(); }
     $('#qs-after', root).hidden = false;
-    const more = $('#qs-more', root);
-    more.onclick = () => go(quickStoryPlan(ct, load('sl.quick', { n: 0 }).n || 0), false);
+    $('#qs-more', root).onclick = () => go(false);
   };
-  go(p, true);
+  go(true);
+}
+// Steuerung während einer Ton-Runde (Knöpfe und 💬 Chat): langsamer/mehr Zeit bleiben gespeichert, nochmal/leichter wirken sofort
+function quizCmd(c) {
+  const o = load('sl.quickopt', {});
+  if (c === 'slow' || c === 'time') {
+    o[c] = !o[c]; save('sl.quickopt', o);
+    $$(`#qs-tune [data-q="${c}"]`).forEach(b => b.classList.toggle('on', !!o[c]));
+    if (c === 'slow' && driveRun && driveRun.ctl) driveRun.setRate && driveRun.setRate();
+    toast(c === 'slow' ? (o.slow ? '🐢 Langsamer' : 'Normales Tempo') : (o.time ? '⏳ Mehr Zeit' : 'Normale Zeit'));
+    return true;
+  }
+  const r = driveRun;
+  if (!r || !r.ctl) return false;
+  if (c === 'again') { r.again = true; r.abort && r.abort(); toast('🔁 Nochmal'); }
+  else if (c === 'easier') { r.easier = true; r.abort && r.abort(); toast('🪶 Leichter: nur hören und nachsagen'); }
+  else if (c === 'pause') { r.paused = true; r.abort && r.abort(); }
+  else if (c === 'skip') { r.skip = true; r.abort && r.abort(); }
+  else if (c === 'stop') { r.stop = true; r.abort && r.abort(); }
+  else return false;
+  return true;
+}
+// Freitext aus dem Chat in einen Befehl übersetzen (ohne Claude)
+function quizCmdFromText(t) {
+  const s = String(t || '').toLowerCase();
+  if (/langsam/.test(s)) return 'slow';
+  if (/mehr zeit|zu schnell|schneller nicht|zeit lassen/.test(s)) return 'time';
+  if (/nochmal|noch mal|wiederhol/.test(s)) return 'again';
+  if (/leicht|einfach|zu schwer|schwierig/.test(s)) return 'easier';
+  if (/^\s*(pause|stopp?|beenden|weiter|überspringen)\s*$/.test(s)) return { pause: 'pause', stop: 'stop', stopp: 'stop', beenden: 'stop', weiter: 'skip', 'überspringen': 'skip' }[s.trim()];
+  return null;
 }
 
 // ---- (2) 📍 Wo bin ich gerade? Lage auf Deutsch → Claude Haiku macht 6–8 kurze Aufgaben dazu (geschätzt etwa 0,1 Cent)
@@ -8182,7 +8283,7 @@ Known words: ${JSON.stringify(knownWordsSample())}`,
 function hereOffline() {
   const ws = shuffle(Object.keys(state.srs).filter(id => isWordId(id) && (state.srs[id].reps || 0) > 0).map(wordById).filter(w => w && w.t && w.d));
   const pool = ws.length >= 4 ? ws : shuffle(allWords().filter(w => w.t && w.d)).slice(0, 20);
-  return { intro: 'Heute ohne Claude: Ich frage dich Wörter ab, die du schon kennst.', items: pool.slice(0, 7).map(w => { const it = numberCard({ t: w.t, d: w.d }); const de = String(splitMeaning(it.d, w.id).de || '').trim(); return { kind: 'word', ask: 'Was heißt ' + de + '?', t: it.t, de, known: true }; }) };
+  return { intro: 'Heute ohne Claude: Ich frage dich Wörter ab, die du schon kennst.', items: pool.slice(0, 7).map(w => { const it = numberCard({ t: w.t, d: w.d }); const de = String(splitMeaning(it.d, w.id).de || '').replace(/\s*\(.*?\)/g, '').trim(); return { kind: 'word', ask: 'Was heißt ' + de + '?', t: it.t, de, known: true }; }) };
 }
 let hereBusy = false;
 function hereView(root) {
@@ -8294,7 +8395,7 @@ views.coach = function (root, arg) {
 // ich brauche?“. Derselbe Ansprechpartner wie „Was jetzt?“ (gleicher Verlauf sl.coach.*, gleiche Antwortform), dazu sieht
 // er den sichtbaren Text der aktuellen Seite (verdeckte Lösungen nicht, innerText). Claude Haiku, geschätzt unter 0,1 Cent.
 const CHAT_SCREEN_MAX = 3500;
-let chatOpen = false, chatScreen = null;
+let chatOpen = false, chatScreen = null, chatHash = '';
 function chatScreenText() {
   const v = $('#view');
   const t = (v ? v.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
@@ -8313,9 +8414,10 @@ function chatClose() { chatOpen = false; cancelDictation(); const p = $('#chat-p
 // Auf „Was jetzt?“ (dort ist der Coach schon groß), bei Kindersperre und während einer Ton-Runde ausgeblendet
 function chatFabUpdate() {
   chatInit();
-  const hide = talkLocked() || location.hash.startsWith('#coach') || !!driveRun;
+  const hide = talkLocked() || (location.hash.startsWith('#coach') && !location.hash.startsWith('#coach/story')) || !!(driveRun && !driveRun.ctl);
   $('#chat-fab').hidden = hide;
-  if (hide || chatOpen) chatClose();
+  if (hide || (chatOpen && chatHash !== location.hash)) chatClose();
+  chatHash = location.hash;
 }
 function chatRender() {
   const panel = $('#chat-panel');
@@ -8329,7 +8431,9 @@ function chatRender() {
     return;
   }
   const hist = coachLoad().slice(-6);
+  const live = !!(driveRun && driveRun.ctl);
   panel.innerHTML = `<div class="row between"><b>💬 Frag mich</b><button class="btn small" id="ch-x">✕</button></div>
+    ${live ? `<div class="chips" id="ch-cmds" style="margin-top:6px">${[['slow', '🐢 Langsamer'], ['time', '⏳ Mehr Zeit'], ['again', '🔁 Nochmal'], ['easier', '🪶 Leichter']].map(([c, l]) => `<button class="chip" data-cmd="${c}">${l}</button>`).join('')}</div>` : ''}
     ${keyNotice()}
     <div class="chat-msgs" id="ch-msgs">${hist.length ? hist.map((m, i) => m.role === 'user' ? `<div class="chat-me">${esc(m.text)}</div>`
       : `<div class="chat-bot">${esc(m.reply)}${(m.practice || []).map((p, j) => `<div class="small" style="margin-top:4px"><button class="btn small" data-chp="${i}-${j}">🔊</button> <b>${esc(p.t)}</b> – ${esc(p.de)}</div>`).join('')}
@@ -8349,9 +8453,15 @@ function chatRender() {
   inp.onkeydown = e => { if (e.key === 'Enter') send(); };
   const mic = $('#ch-mic', panel);
   if (mic) micToggle(mic, '🎙', t => { inp.value = t; send(); }, live => { inp.value = live || ''; }, 'de-DE');
+  $$('[data-cmd]', panel).forEach(b => { b.onclick = () => quizCmd(b.dataset.cmd); });
   $$('[data-chp]', panel).forEach(b => { b.onclick = () => { const [i, j] = b.dataset.chp.split('-').map(Number); speak(hist[i].practice[j].t); }; });
 }
 async function chatAsk(text) {
+  // Läuft gerade eine steuerbare Übung: „langsamer“, „nochmal“, „leichter“ … sofort umsetzen, ohne Claude
+  const cmd = driveRun && driveRun.ctl ? quizCmdFromText(text) : null;
+  if (cmd && quizCmd(cmd)) { const i = $('#ch-in'); if (i) i.value = ''; return; }
+  // Andere Frage während der Übung: anhalten, damit man in Ruhe lesen kann (weiter mit „Weiter“)
+  if (driveRun && driveRun.ctl && !driveRun.paused) quizCmd('pause');
   await coachAsk(null, text, { screen: chatScreen || chatScreenText(), onUpdate: chatRender, quiet: true });
 }
 

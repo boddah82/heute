@@ -1512,6 +1512,7 @@ views.home = function (root) {
   root.innerHTML = `
     <h1>${LANGS[settings.lang].flag} Heute</h1>
     ${voiceNotice()}
+    ${keyNotice()}
     ${path ? pathCard(path) : ''}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
@@ -3906,6 +3907,7 @@ async function driveHear(...args) {
 }
 // Display wach halten – Chrome stoppt Sprachausgabe/-erkennung bei ausgeschaltetem Display
 async function driveWake() {
+  const fab = $('#chat-fab'); if (fab) fab.hidden = true; // Chat-Knopf verdeckt sonst Ton-Runden-Knöpfe
   try { if (driveRun && navigator.wakeLock) driveRun.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (driveRun && document.visibilityState === 'visible') driveWake(); });
@@ -3918,6 +3920,7 @@ function driveStop() {
   driveRun = null;
   listening = false;
   stopSpeech();
+  if ($('#chat-fab')) chatFabUpdate();
 }
 // Wie die normale Abfrage: Wörter mit Tagesportion, Sätze ohne „Später“, Teile vor dem ganzen Satz.
 // Neue Wörter wie in der normalen Abfrage eingestreut (etwa jede 3.–4. Karte, Tagesportion); ist alles Fällige geschafft,
@@ -6686,8 +6689,30 @@ async function claudeClient() {
   // Der Schlüssel bleibt auf diesem Gerät; die Anfrage geht direkt vom Browser an die Claude-API.
   return { Anthropic, client: new Anthropic({ apiKey: talkCfg.key, dangerouslyAllowBrowser: true, maxRetries: 2 }) };
 }
+// ---------- Abgelehnter Claude-Schlüssel (27.12.2026, Rückmeldung Ricky: Fehlermeldung beim Start „zum Kotzen“) ----------
+// Merker talkCfg.badAt: ab der ersten Ablehnung zeigen die Startseite und „Was jetzt?“ einen kleinen Hinweis mit Link,
+// und die neuen Wege laufen ohne Claude weiter. Nächste erfolgreiche Antwort löscht den Merker.
+// Prüfen kostet nichts: Token-Zählen (count_tokens) ist bei der Claude-API kostenlos.
+const KEY_BAD_MSG = 'Dein Claude-Schlüssel wird abgelehnt (gelöscht oder falsch). Neuen Schlüssel unter Reden → ⚙️ eintragen.';
+function keyBad() { return !!(talkCfg.key && talkCfg.badAt); }
+function keyMarkBad() { if (!talkCfg.badAt) { talkCfg.badAt = Date.now(); saveTalkCfg(); } }
+function keyMarkOk() { if (talkCfg.badAt) { delete talkCfg.badAt; saveTalkCfg(); } }
+function isKeyError(msg) { return msg === KEY_BAD_MSG; }
+function keyNotice() { return keyBad() ? `<div class="notice warn small" id="key-bad">⚠️ Claude-Schlüssel wird abgelehnt – <a href="#talk/setup">neuen eintragen</a>. Alles ohne Claude geht weiter.</div>` : ''; }
+// 'ok' | 'bad' | 'unknown' (kein Netz o. Ä.)
+async function keyCheck(key) {
+  if (!key) return 'bad';
+  try {
+    if (!sdkModule) sdkModule = await import('./vendor/anthropic-sdk.js');
+    const A = sdkModule.default;
+    try {
+      await new A({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0 }).messages.countTokens({ model: SPEAK_MODEL, messages: [{ role: 'user', content: 'ciao' }] });
+      return 'ok';
+    } catch (e) { return e instanceof A.AuthenticationError ? 'bad' : 'unknown'; }
+  } catch (e) { return 'unknown'; }
+}
 function talkError(e, Anthropic) {
-  if (Anthropic && e instanceof Anthropic.AuthenticationError) return 'API-Schlüssel ungültig. Bitte unter „Reden → ⚙️ Schlüssel & Modell“ prüfen.';
+  if (Anthropic && e instanceof Anthropic.AuthenticationError) { keyMarkBad(); return KEY_BAD_MSG; }
   if (Anthropic && e instanceof Anthropic.PermissionDeniedError) return 'Keine Berechtigung für dieses Modell.';
   if (Anthropic && e instanceof Anthropic.RateLimitError) return 'Zu viele Anfragen – kurz warten und nochmal versuchen.';
   if (Anthropic && e instanceof Anthropic.BadRequestError) return /credit/i.test(e.message) ? 'Guthaben aufgebraucht – auf console.anthropic.com aufladen.' : 'Anfrage abgelehnt: ' + e.message;
@@ -6774,6 +6799,7 @@ async function callClaude(system, messages, schema, maxTokens, opts = {}) {
   } catch (e) {
     throw new Error(talkError(e, Anthropic));
   }
+  keyMarkOk();
   const cost = addUsage(model, res.usage || {});
   if (res.stop_reason === 'refusal') throw new Error('Claude hat diese Anfrage abgelehnt. Formuliere es anders oder starte ein neues Gespräch.');
   if (res.stop_reason === 'max_tokens') throw new Error('Antwort abgeschnitten – bitte nochmal senden.');
@@ -6800,7 +6826,8 @@ function talkSetup(root) {
     <div class="card stack">
       <p>Der Gesprächspartner ist Claude. Du brauchst einen eigenen API-Schlüssel:</p>
       <p class="small">1. Auf <b>console.anthropic.com</b> anmelden.<br>2. Unter „Billing“ Guthaben aufladen (Prepaid) und ein Monatslimit setzen.<br>3. Unter „API Keys“ einen Schlüssel erstellen und hier einfügen.</p>
-      <input type="password" id="k" placeholder="sk-ant-…" value="${esc(talkCfg.key)}" autocomplete="off">
+      <input type="password" id="k" name="claude-api-key" placeholder="sk-ant-…" value="${esc(talkCfg.key)}" autocomplete="new-password" data-lpignore="true" data-1p-ignore>
+      ${talkCfg.key ? `<p class="small" id="k-state">${keyBad() ? '⚠️ Wird zurzeit abgelehnt.' : ''} <button class="btn small" id="k-check">Schlüssel prüfen (kostenlos)</button></p>` : ''}
       <label for="m">Modell</label>
       <select id="m">${Object.entries(TALK_MODELS).map(([id, m]) => `<option value="${id}" ${settings.talkModel === id ? 'selected' : ''}>${m.name} – $${m.in}/$${m.out} pro 1 Mio. Tokens</option>`).join('')}</select>
       <p class="muted small">Ein Gespräch mit 15–20 Wechseln kostet mit Opus 5.5 grob 30–80 Cent (Schätzung, nicht gemessen), mit Sonnet etwa die Hälfte, mit Haiku ein Viertel – je länger das Gespräch, desto teurer jeder weitere Wechsel. Diesen Monat geschätzt verbraucht: <b>$${spent.toFixed(2)}</b> (auf diesem Gerät).</p>
@@ -6822,16 +6849,27 @@ function talkSetup(root) {
       <div id="xfer-qr" hidden></div>
     </div>` : ''}`;
   $('#m', root).onchange = e => { settings.talkModel = e.target.value; saveSettings(); };
+  // Browser füllen Passwortfelder manchmal selbst aus (anderes gespeichertes Passwort) → nur echte Claude-Schlüssel annehmen
   $('#save', root).onclick = () => {
-    talkCfg.key = $('#k', root).value.trim();
+    const nk = $('#k', root).value.trim();
+    if (nk && !/^sk-ant-/.test(nk)) { toast('Das ist kein Claude-Schlüssel (der beginnt mit sk-ant-). Nichts geändert.'); return; }
+    if (nk !== talkCfg.key) delete talkCfg.badAt;
+    talkCfg.key = nk;
     saveTalkCfg();
     toast(talkCfg.key ? 'Gespeichert' : 'Kein Schlüssel');
+    if (talkCfg.key) keyCheck(talkCfg.key).then(r => { if (r === 'bad') { keyMarkBad(); toast('Gespeichert, aber Claude lehnt diesen Schlüssel ab. Bitte neu kopieren.'); } else if (r === 'ok') { keyMarkOk(); toast('✓ Schlüssel funktioniert'); } });
     const back = sessionStorage.getItem('sl.setupBack');
     if (back && talkCfg.key) { sessionStorage.removeItem('sl.setupBack'); location.hash = back; return; }
     if (talkCfg.key && talkLocked()) location.hash = '#listen/stories';
     else if (talkCfg.key) { if (location.hash === '#talk') route(); else location.hash = '#talk'; }
   };
-  if ($('#del', root)) $('#del', root).onclick = () => { talkCfg.key = ''; saveTalkCfg(); route(); };
+  if ($('#del', root)) $('#del', root).onclick = () => { talkCfg.key = ''; delete talkCfg.badAt; saveTalkCfg(); route(); };
+  if ($('#k-check', root)) $('#k-check', root).onclick = async e => {
+    e.target.disabled = true; e.target.textContent = 'Prüfe …';
+    const r = await keyCheck(talkCfg.key);
+    if (r === 'ok') keyMarkOk(); if (r === 'bad') keyMarkBad();
+    $('#k-state', root).textContent = r === 'ok' ? '✓ Schlüssel funktioniert.' : r === 'bad' ? '⚠️ Claude lehnt diesen Schlüssel ab. Auf console.anthropic.com einen neuen erstellen und hier einfügen.' : 'Prüfen ging nicht (kein Internet?).';
+  };
   $('#gsave', root).onclick = () => { talkCfg.gkey = $('#gk', root).value.trim(); saveTalkCfg(); toast(talkCfg.gkey ? 'Google-Schlüssel gespeichert' : 'Kein Google-Schlüssel'); talkSetup(root); };
   if ($('#gdel', root)) $('#gdel', root).onclick = () => { talkCfg.gkey = ''; saveTalkCfg(); talkSetup(root); };
   if ($('#xfer-show', root)) $('#xfer-show', root).onclick = async e => {
@@ -6948,12 +6986,22 @@ views.setup = function (root, arg) {
   let d = null;
   try { d = JSON.parse(decodeURIComponent(escape(atob((arg || '').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { /* unten */ }
   if (!d || !(d.a || d.g || d.v)) { toast('Link unvollständig – nochmal scannen'); views.home(root); return; }
-  if (d.a) talkCfg.key = d.a;
   if (d.g) talkCfg.gkey = d.g;
   if (d.v) talkCfg.vkey = d.v;
   saveTalkCfg();
+  // Claude-Schlüssel: einen funktionierenden nicht durch einen abgelehnten (z. B. alten vom Computer) ersetzen
+  let keyNote = '';
+  if (d.a && d.a !== talkCfg.key) {
+    const old = talkCfg.key;
+    talkCfg.key = d.a; delete talkCfg.badAt; saveTalkCfg();
+    if (old) keyCheck(d.a).then(async r => {
+      if (r !== 'bad') return;
+      if (await keyCheck(old) === 'ok') { talkCfg.key = old; saveTalkCfg(); toast('Der Claude-Schlüssel vom anderen Gerät wird abgelehnt – dein bisheriger bleibt.'); }
+      else { keyMarkBad(); toast(KEY_BAD_MSG); }
+    });
+  } else if (d.a) keyNote = ' (war schon da)';
   root.innerHTML = `<h1>✓ Eingerichtet</h1><div class="card stack">
-    <p>${d.a ? '✓ Claude-Schlüssel übernommen<br>' : ''}${d.g ? '✓ Google-Schlüssel übernommen (Stimmen fürs Vorlesen)<br>' : ''}${d.v ? '✓ Video-Geschichten freigeschaltet' : ''}</p>
+    <p>${d.a ? `✓ Claude-Schlüssel übernommen${keyNote}<br>` : ''}${d.g ? '✓ Google-Schlüssel übernommen (Stimmen fürs Vorlesen)<br>' : ''}${d.v ? '✓ Video-Geschichten freigeschaltet' : ''}</p>
     <a class="btn primary big" href="#home" style="display:block">Los geht's</a></div>`;
 };
 
@@ -7365,10 +7413,10 @@ async function speakFeedback(root, t) {
       `${settings.teen ? TEEN_RULES + '\n\n' : ''}You coach a German-speaking ${lang} learner (level ${talkStage().id}) after a short spoken role-play. The goal is everyday speaking, not grammar knowledge.
 Pick the 2–3 learner answers where a better sentence helps most in real life (mistakes, unnatural or German-sounding phrasing, German words, or answers that were too short). For each:
 - "said": what the learner said, verbatim.
-- "t": how a native speaker would naturally say it in this situation – one short, reusable ${lang} sentence (max. about 12 words), natural and idiomatic. Write numbers as words.
+- "t": how a native speaker would naturally say THE SAME THING in this situation – one short, reusable ${lang} sentence (max. about 12 words), natural and idiomatic. Keep the learner's meaning and content: do not add things they did not say (no extra drinks, dishes, names …). Write numbers as words.
 - "d": natural German translation of "t".
 - "why": explanation in simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (for example "avevo: -vo heißt ich, früher"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets.
-Ignore punctuation, capitals and likely speech-recognition glitches. If the learner spoke very well, still give 2 sentences that would sound even more native.
+Ignore punctuation, capitals and likely speech-recognition glitches. Think about what the learner probably MEANT: a word that sounds similar to the right one may be a recognition error (e.g. "bisogna" for "ho bisogno di" = ich brauche). Then say in "why" what they probably wanted to say and that it was nearly right, instead of only explaining the wrong word. If the learner spoke very well, still give 2 sentences that would sound even more native.
 "summary": 1–2 encouraging German sentences: what went well and one thing to watch.`,
       [{ role: 'user', content: `Situation: ${sit.role.replace('{city}', settings.lang === 'it' ? 'Rome' : 'London')}\n\n${transcript}` }],
       SPEAK_FB_SCHEMA, 3000, { model: SPEAK_MODEL, effort: 'low' });
@@ -7885,35 +7933,325 @@ async function coachSpeak(m) {
     await wait(1500);
   }
 }
-async function coachAsk(root, text) {
+// opts.screen: sichtbarer Text der Seite (Chatfenster); opts.onUpdate statt Coach-Seite neu zeichnen; opts.quiet: nicht vorlesen
+async function coachAsk(root, text, opts = {}) {
   text = String(text || '').trim();
   if (!text || coachBusy) return;
   const hist = coachLoad();
   hist.push({ role: 'user', text, ts: Date.now() });
   save('sl.coach.' + settings.lang, hist);
-  coachBusy = true; views.coach(root);
+  const redraw = () => { if (opts.onUpdate) opts.onUpdate(); else if (location.hash.startsWith('#coach')) views.coach(root); };
+  coachBusy = true; redraw();
   try {
     const msgs = hist.slice(-COACH_KEEP).map(m => ({ role: m.role, content: m.role === 'user' ? m.text : JSON.stringify({ reply: m.reply, practice: m.practice || [], action: m.action }) }));
     while (msgs.length && msgs[0].role !== 'user') msgs.shift();
-    const r = await callClaude(coachSystem(coachState()), msgs, COACH_SCHEMA, 1500, { model: SPEAK_MODEL, effort: 'low' });
+    const sys = coachSystem(coachState()) + (opts.screen ? `\nThe learner opened the chat on this app page (${opts.screen.page}). Visible screen text (it may contain a card, sentence, correction by the app or a chapter):\n---\n${opts.screen.text}\n---\nIf they ask about something on the screen, answer that directly like a good teacher, honestly. If an earlier correction by the app was wrong, missed what they meant, or was based on a speech-recognition mistake (e.g. "bisogna" heard instead of "ho bisogno"), say so plainly. Only suggest an action if it really helps; "none" is fine here.` : '');
+    const r = await callClaude(sys, msgs, COACH_SCHEMA, 1500, { model: SPEAK_MODEL, effort: 'low' });
     const d = r.data;
     hist.push({ role: 'assistant', reply: d.reply, practice: (d.practice || []).slice(0, 3), action: coachHref(d.action) ? d.action : 'none', cost: r.cost, ts: Date.now() });
     save('sl.coach.' + settings.lang, hist.slice(-30));
     coachBusy = false;
+    if (opts.onUpdate) { opts.onUpdate(); return; }
     if (!location.hash.startsWith('#coach')) return;
     views.coach(root);
-    coachSpeak(hist[hist.length - 1]);
+    if (!opts.quiet) coachSpeak(hist[hist.length - 1]);
   } catch (e) {
-    coachBusy = false; toast(e.message);
-    if (location.hash.startsWith('#coach')) views.coach(root);
+    coachBusy = false;
+    if (!isKeyError(e.message)) toast(e.message); // abgelehnter Schlüssel: kleiner Hinweis oben statt Fehlermeldung
+    redraw();
   }
 }
-views.coach = function (root) {
+// ---------- „Was jetzt?“ – zwei schnelle Wege nur über Ton (27.12.2026) ----------
+// Wunsch Ricky: neben dem Gespräch mit dem Coach (1) mit einem Tipp kurz an der eigenen Geschichte weitermachen, nach
+// 1–2 Tagen Pause erst in Schwung kommen statt aus dem Nichts nacherzählen; (2) „Wo bin ich gerade?“: Umgebung auf Deutsch
+// schildern, dann eine kurze Abfrage dazu auf seinem Stand („Was heißt Baum?“ + einfache Fragen zur Lage).
+// Gemeinsamer Ton-Baukasten wie im Auto-Modus/Mitsprechen: driveRun, Piep, Antwort nicht bewertet, „Pause“/„Stopp“.
+function audioPanel(prefix, extra = '') {
+  return `<div class="drive" id="${prefix}-box">
+      <div class="drive-main">
+        <div id="${prefix}-phase" class="drive-phase"></div>
+        <div id="${prefix}-text" class="drive-text"></div>
+        <div id="${prefix}-de" class="muted"></div>
+        <div id="dv-heard" class="muted small"></div>
+        <div id="dv-err" class="notice warn" role="alert" hidden></div>
+      </div>
+      <div class="row" id="${prefix}-ctl">
+        <button class="btn drive-btn grow" id="${prefix}-pause">Pause</button>
+        <button class="btn drive-btn grow" id="${prefix}-skip">⏭</button>
+        <button class="btn drive-btn grow" id="${prefix}-end">Beenden</button>
+      </div>${extra}
+    </div>`;
+}
+// Startet eine Ton-Runde im Panel; fn bekommt Hilfsfunktionen. Ergebnis: true = zu Ende, false = abgebrochen/verlassen.
+async function audioSession(root, prefix, fn) {
+  driveStop();
+  const run = driveRun = { stop: false, paused: false, abort: null, wake: null, skip: false };
+  listening = true;
+  const set = (id, t) => { const e = $(id, root); if (e) e.textContent = t || ''; };
+  const paint = (phase, t, de, live) => {
+    set(`#${prefix}-phase`, phase); set(`#${prefix}-text`, t); set(`#${prefix}-de`, de); set('#dv-heard', '');
+    const p = $(`#${prefix}-phase`, root); if (p) p.classList.toggle('live', !!live);
+  };
+  const heard = t => set('#dv-heard', '„' + t + '“');
+  const btnP = $(`#${prefix}-pause`, root);
+  $(`#${prefix}-ctl`, root).hidden = false;
+  btnP.onclick = () => { run.paused = !run.paused; btnP.textContent = run.paused ? 'Weiter' : 'Pause'; run.abort && run.abort(); };
+  $(`#${prefix}-skip`, root).onclick = () => { run.skip = true; run.abort && run.abort(); };
+  $(`#${prefix}-end`, root).onclick = () => { run.stop = true; run.abort && run.abort(); };
+  await driveWake();
+  const alive = () => driveRun === run && !run.stop;
+  const cut = () => !alive() || run.paused || run.skip;
+  const gap = ms => new Promise(res => { const end = () => { clearTimeout(t); if (run.abort === end) run.abort = null; res(); }; const t = setTimeout(end, ms); run.abort = end; });
+  const k = {
+    run, paint, alive, cut, gap,
+    sayDe: async t => { if (!cut()) await driveSay(t, true); },
+    sayIt: async t => { if (!cut()) await driveSay(t, false); },
+    // Satz einer Geschichte: Google-Stimmen mit Personen, wenn eingerichtet
+    sayLine: async (book, s, next) => {
+      if (cut()) return;
+      const token = { stop: false }, stop = () => { token.stop = true; stopSpeech(); };
+      run.abort = stop;
+      await readSentence(book, s, token, next);
+      if (run.abort === stop) run.abort = null;
+    },
+    // Piep → zuhören (Lernsprache), nur „Pause“/„Stopp“ zählen
+    turn: async (maxMs, settle = DRIVE_SETTLE_MS, talkMax = DRIVE_TALK_MAX, lang = langCode()) => {
+      if (cut()) return '';
+      if (!SR) { await driveBeep('answer'); if (!cut()) await gap(maxMs + 3000); return ''; }
+      const t = await driveHear(maxMs, lang, heard, settle, true, false, 'answer', talkMax);
+      const cmd = driveParseCommand(t, true);
+      if (cmd === 'stop') run.stop = true;
+      if (cmd === 'pause') run.paused = true;
+      return t;
+    },
+    step: async f => {
+      do {
+        if (run.paused && alive()) {
+          paint('Pausiert – sag „weiter“', '', '');
+          await driveSay('Pausiert. Sag weiter, wenn es weitergehen soll.', true);
+          while (run.paused && alive()) {
+            if (!SR) { await wait(300); continue; }
+            const cmd = driveParseCommand(await driveHear(30000, 'de-DE', heard));
+            if (cmd === 'stop') run.stop = true;
+            if (cmd === 'resume') run.paused = false;
+          }
+          btnP.textContent = 'Pause';
+        }
+        if (!alive()) return;
+        run.skip = false;
+        await f();
+      } while (run.paused && alive());
+      run.skip = false;
+    },
+  };
+  let ok = false;
+  try { await fn(k); ok = alive(); } finally {
+    const still = driveRun === run;
+    driveStop();
+    persist();
+    if (!still) ok = false;
+  }
+  const c = $(`#${prefix}-ctl`, root); if (c) c.hidden = true;
+  return ok;
+}
+
+// ---- (1) 📖 Kurz meine Geschichte: Stand ansagen, nach Pausen aufwärmen, eine kurze Übung (Leiter: sagen → was kommt dann → erzählen)
+const QUICK_KINDS = [
+  { id: 'say', title: 'Sag es selbst', intro: 'Ich sage es auf Deutsch, du sagst es auf Italienisch.' },
+  { id: 'next', title: 'Was passiert dann?', intro: 'Was passiert dann? Ich sage einen Satz, du sagst den nächsten.' },
+  { id: 'tell', title: 'Erzähl das Stück', intro: 'Hör das letzte Stück, dann erzählst du es selbst.' },
+];
+function quickStoryPlan(ct, kindIdx) {
+  const { book, ch } = ct, chunks = chainChunks(ch), c = ch.chain || {};
+  const learned = c.k ? c.k : c.runs ? chunks.length : 0; // so viele Stücke schon geübt
+  const pool = learned ? chunks.slice(0, learned).flat() : chunks[0];
+  const lastChunk = chunks[Math.max(0, learned - 1)];
+  const last = Math.max(c.ts || 0, c.done || 0, (ch.retell && ch.retell.ts) || 0, ch.readTs || 0);
+  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+  const lang = LANGS[settings.lang].name;
+  let status = `${book.title}, ${ch.title}. `;
+  status += !learned ? 'Du fängst mit dem ersten Stück an.' : c.k ? `Du warst bei Stück ${c.k + 1} von ${chunks.length}.` : `Du hast das Kapitel schon ${c.runs === 1 ? 'einmal' : c.runs + ' Mal'} ganz erzählt.`;
+  if (days >= 1) status += ` Letztes Mal vor ${days === 1 ? 'einem Tag' : days + ' Tagen'}.`;
+  // ohne Geübtes: erst „Sag es selbst“ (nach Anhören); „Was kommt dann“ braucht mindestens 2 Sätze
+  let kind = QUICK_KINDS[kindIdx % QUICK_KINDS.length];
+  if (!learned && kind.id === 'tell') kind = QUICK_KINDS[0];
+  if (kind.id === 'next' && pool.length < 2) kind = QUICK_KINDS[0];
+  return { book, ch, chunks, pool, lastChunk, learned, days, status, kind, lang, warm: !learned || days === null || days >= 1 };
+}
+function quickStoryView(root) {
+  const ct = chainTarget();
+  if (!ct) { root.innerHTML = `<h1>📖 Kurz meine Geschichte</h1><p>Du hast noch keine Geschichte.</p><a class="btn primary big" href="#read">📖 Geschichte aussuchen</a>`; return; }
+  const q = load('sl.quick', { n: 0 });
+  const p = quickStoryPlan(ct, q.n || 0);
+  root.innerHTML = `<div class="row between small"><a href="#coach">‹ Was jetzt?</a><a href="${ct.href}">🎧 Mitsprechen</a></div>
+    <h1>📖 Kurz meine Geschichte</h1>
+    <p class="muted small" id="qs-status">${esc(p.status)}</p>
+    ${audioPanel('qs', `<div id="qs-after" hidden style="margin-top:10px">
+      <button class="btn primary big" id="qs-more" style="width:100%">🔁 Noch eine</button>
+      <a class="btn big" href="${ct.href}" id="qs-chain" style="display:block;margin-top:8px;text-align:center">🎧 Weiter mitsprechen</a>
+      <a class="btn small" href="#coach" style="margin-top:8px">Fertig</a></div>`)}
+    <p class="muted small">Etwa 1–2 Minuten, nur Ton. Nichts wird bewertet, kostenlos.</p>`;
+  const S = p.ch.sentences;
+  const go = async (plan, first) => {
+    $('#qs-after', root).hidden = true;
+    const done = await audioSession(root, 'qs', async k => {
+      if (first) {
+        await k.step(async () => { k.paint('Dein Stand', '', plan.status); await k.sayDe(plan.status); });
+        // In Schwung kommen: die letzten Sätze einmal hören (mit Deutsch), nach Pausen oder ganz am Anfang
+        if (plan.warm) {
+          const warm = plan.learned ? plan.pool.slice(-4) : plan.chunks[0];
+          await k.step(async () => {
+            k.paint('Zum Reinkommen', '', ''); await k.sayDe('Zum Reinkommen, hör erst mal zu.');
+            for (const i of warm) { if (k.cut()) return; k.paint('Hör zu', S[i].t, S[i].de); await k.sayLine(plan.book, S[i], S[i + 1]); await k.sayDe(S[i].de); }
+          });
+        }
+      }
+      if (!k.alive()) return;
+      const kind = plan.kind;
+      await k.step(async () => { k.paint(kind.title, '', ''); await k.sayDe(kind.intro); });
+      if (kind.id === 'say') {
+        const pick = (plan.learned ? shuffle(plan.pool) : plan.pool).slice(0, 3);
+        for (const i of pick) {
+          if (!k.alive()) break;
+          await k.step(async () => {
+            k.paint(kind.title, '', S[i].de); await k.sayDe(S[i].de);
+            k.paint(kind.title, '', S[i].de, true); await k.turn(CHAIN_HINT_MS);
+            if (k.cut()) return;
+            k.paint('So geht es', S[i].t, S[i].de); await k.sayLine(plan.book, S[i]);
+          });
+        }
+      } else if (kind.id === 'next') {
+        const starts = plan.pool.filter(i => plan.pool.includes(i + 1));
+        const from = starts[Math.floor(Math.random() * Math.max(1, starts.length - 2))] || starts[0];
+        const pairs = starts.filter(i => i >= from).slice(0, 3);
+        for (const i of pairs) {
+          if (!k.alive()) break;
+          await k.step(async () => {
+            k.paint(kind.title, S[i].t, S[i].de); await k.sayLine(plan.book, S[i]);
+            k.paint('Und dann?', S[i].t, '', true); await k.turn(CHAIN_HINT_MS);
+            if (k.cut()) return;
+            k.paint('So geht es weiter', S[i + 1].t, S[i + 1].de); await k.sayLine(plan.book, S[i + 1]); await k.sayDe(S[i + 1].de);
+          });
+        }
+      } else {
+        const idx = plan.lastChunk;
+        await k.step(async () => {
+          for (const i of idx) { if (k.cut()) return; k.paint('Hör zu', S[i].t, S[i].de); await k.sayLine(plan.book, S[i], S[i + 1]); }
+          if (k.cut()) return;
+          k.paint('Jetzt du: erzähl das Stück', '', ''); await k.sayDe('Jetzt du. Erzähl das Stück.');
+          k.paint('Jetzt du: erzähl das Stück', '', '', true); await k.turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, 60000);
+          if (k.cut()) return;
+          for (const i of idx) { if (k.cut()) return; k.paint('Zum Vergleich', S[i].t, S[i].de); await k.sayLine(plan.book, S[i], S[i + 1]); }
+        });
+      }
+      if (k.alive()) { k.paint('Geschafft', '', 'Noch eine, oder weiter mitsprechen?'); await k.sayDe('Gut gemacht. Noch eine, oder weiter mitsprechen.'); }
+    });
+    if (!location.hash.startsWith('#coach/story')) return;
+    if (done) {
+      const s = load('sl.quick', { n: 0 }); s.n = (s.n || 0) + 1; s.ts = Date.now(); save('sl.quick', s);
+      dayLog().quick = (dayLog().quick || 0) + 1; addXP(2); persist();
+    }
+    $('#qs-after', root).hidden = false;
+    const more = $('#qs-more', root);
+    more.onclick = () => go(quickStoryPlan(ct, load('sl.quick', { n: 0 }).n || 0), false);
+  };
+  go(p, true);
+}
+
+// ---- (2) 📍 Wo bin ich gerade? Lage auf Deutsch → Claude Haiku macht 6–8 kurze Aufgaben dazu (geschätzt etwa 0,1 Cent)
+const HERE_SCHEMA = { type: 'object', additionalProperties: false, required: ['intro', 'items'], properties: {
+  intro: { type: 'string' },
+  items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'ask', 't', 'de', 'known'], properties: {
+    kind: { type: 'string', enum: ['word', 'question'] }, ask: { type: 'string' }, t: { type: 'string' }, de: { type: 'string' }, known: { type: 'boolean' } } } },
+} };
+function knownWordsSample(max = 150) {
+  return Object.keys(state.srs).filter(id => isWordId(id) && (state.srs[id].reps || 0) > 0).map(wordById).filter(Boolean).slice(-max).map(w => w.t);
+}
+async function hereQuiz(place) {
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  return callClaude(`You make a tiny spoken practice round for a German beginner learning ${lang} (level ${talkStage().id}) for everyday speaking. The learner is out and about and told you in German where they are and what they see. It runs audio-only (they cannot look at the screen).
+Make 6–8 items about exactly this place and moment, easy first:
+- about 5 "word" items: things they can see or do there. "ask" = German question to be read aloud, e.g. "Was heißt der Baum?" (with article). "t" = the ${lang} answer with article, numbers as words. "de" = German meaning.
+- 2–3 "question" items: a very simple ${lang} question about the situation (max. ~6 words) they can answer, e.g. "Che tempo fa oggi?". "ask" = that ${lang} question, "t" = a short natural sample answer in ${lang} (max. ~8 words) using the place, "de" = German translation of the question.
+Prefer words the learner already knows (list below) mixed with a few useful new ones; set "known" = true if the answer word is in the list. Natural, idiomatic language.
+"intro": one short, warm German sentence (du-Form) that reacts to the place, e.g. "Schön, eine Runde im Park! Los geht's."
+Known words: ${JSON.stringify(knownWordsSample())}`,
+    [{ role: 'user', content: place }], HERE_SCHEMA, 2000, { model: SPEAK_MODEL, effort: 'low' });
+}
+// Ohne (funktionierenden) Claude-Schlüssel: Abfrage mit Wörtern, die schon im Training sind – kostenlos
+function hereOffline() {
+  const ws = shuffle(Object.keys(state.srs).filter(id => isWordId(id) && (state.srs[id].reps || 0) > 0).map(wordById).filter(w => w && w.t && w.d));
+  const pool = ws.length >= 4 ? ws : shuffle(allWords().filter(w => w.t && w.d)).slice(0, 20);
+  return { intro: 'Heute ohne Claude: Ich frage dich Wörter ab, die du schon kennst.', items: pool.slice(0, 7).map(w => { const it = numberCard({ t: w.t, d: w.d }); const de = String(splitMeaning(it.d, w.id).de || '').trim(); return { kind: 'word', ask: 'Was heißt ' + de + '?', t: it.t, de, known: true }; }) };
+}
+let hereBusy = false;
+function hereView(root) {
+  const last = load('sl.herequiz.' + settings.lang, null);
+  root.innerHTML = `<div class="small"><a href="#coach">‹ Was jetzt?</a></div>
+    <h1>📍 Wo bin ich gerade?</h1>
+    <div id="hq-ask">
+      <p class="muted">Erzähl auf Deutsch, wo du bist und was du siehst – zum Beispiel „Ich bin mit dem Hund im Wald, es regnet“. Dann frage ich dich ein paar Sachen dazu, auf deinem Stand, nur über Ton.</p>
+      ${SR ? '<button class="btn primary big" id="hq-mic" style="padding:18px;font-size:20px;width:100%">🎙 Sag, wo du bist</button>' : ''}
+      <textarea id="hq-text" rows="2" placeholder="z. B. im Park mit dem Hund, viele Bäume, ein Café" style="margin-top:8px">${esc(last ? last.place : '')}</textarea>
+      <button class="btn big" id="hq-go" ${hereBusy ? 'disabled' : ''}>${hereBusy ? '🤖 Moment …' : '▶ Los'}</button>
+      <p class="muted small">${talkCfg.key && !keyBad() ? 'Claude Haiku, geschätzt etwa 0,1 Cent pro Runde.' : 'Ohne funktionierenden Claude-Schlüssel frage ich Wörter ab, die du schon kennst (kostenlos).'}</p>
+      ${keyNotice()}
+    </div>
+    <div id="hq-run" hidden>${audioPanel('hq')}<div id="hq-result"></div></div>`;
+  const ta = $('#hq-text', root);
+  const start = async place => {
+    place = String(place || '').trim();
+    if (!place || hereBusy) { if (!place) toast('Erst sagen, wo du bist'); return; }
+    hereBusy = true; $('#hq-go', root).disabled = true; $('#hq-go', root).textContent = '🤖 Moment …';
+    let r = null;
+    if (talkCfg.key && !keyBad()) { try { r = await hereQuiz(place); } catch (e) { if (!isKeyError(e.message)) toast(e.message + ' – ich frage dich bekannte Wörter ab.'); } }
+    if (!r) r = { data: hereOffline(), cost: 0 }; // nie mit Fehlermeldung stehen bleiben
+    hereBusy = false;
+    if (!location.hash.startsWith('#coach/here')) return;
+    const items = (r.data.items || []).filter(x => x.ask && x.t).slice(0, 8);
+    save('sl.herequiz.' + settings.lang, { place, items, ts: Date.now(), cost: r.cost });
+    $('#hq-ask', root).hidden = true; $('#hq-run', root).hidden = false;
+    await audioSession(root, 'hq', async k => {
+      await k.step(async () => { k.paint('📍 ' + place, '', r.data.intro); await k.sayDe(r.data.intro); });
+      for (const it of items) {
+        if (!k.alive()) break;
+        await k.step(async () => {
+          const isQ = it.kind === 'question';
+          k.paint(isQ ? 'Antworte' : 'Was heißt …?', isQ ? it.ask : '', isQ ? it.de : it.ask);
+          if (isQ) await k.sayIt(it.ask); else await k.sayDe(it.ask);
+          k.paint(isQ ? 'Antworte' : 'Was heißt …?', isQ ? it.ask : '', isQ ? it.de : it.ask, true);
+          await k.turn(isQ ? CHAIN_HINT_MS : DRIVE_ANSWER_MS);
+          if (k.cut()) return;
+          k.paint(isQ ? 'Zum Beispiel' : 'Lösung', it.t, it.de); await k.sayIt(it.t);
+        });
+      }
+      if (k.alive()) { k.paint('Fertig', '', ''); await k.sayDe('Fertig. Gut gemacht.'); }
+    });
+    if (!location.hash.startsWith('#coach/here')) return;
+    dayLog().here = (dayLog().here || 0) + 1; addXP(2); persist();
+    const exists = t => allWords().some(w => w.t.toLowerCase() === t.toLowerCase());
+    const fresh = items.filter(x => x.kind === 'word' && !exists(x.t));
+    $('#hq-result', root).innerHTML = `<ul class="list card">${items.map(x => `<li><div class="grow"><div class="t">${esc(x.t)}</div><div class="d">${esc(x.kind === 'question' ? x.ask + ' – ' + x.de : x.de)}</div></div></li>`).join('')}</ul>
+      ${fresh.length ? `<button class="btn primary big" id="hq-add" style="width:100%">➕ ${fresh.length} ${fresh.length === 1 ? 'neues Wort' : 'neue Wörter'} in meine Karten</button>` : ''}
+      <button class="btn big" id="hq-again" style="width:100%;margin-top:8px">📍 Neuer Ort</button>`;
+    const add = $('#hq-add', root);
+    if (add) add.onclick = () => { fresh.forEach(x => { if (!exists(x.t)) state.words.push({ id: 'u:' + uid(), t: x.t, d: x.de, ts: Date.now() }); }); persist(); add.disabled = true; add.textContent = '✓ In deinen Karten'; };
+    $('#hq-again', root).onclick = () => hereView(root);
+  };
+  $('#hq-go', root).onclick = () => { cancelDictation(); start(ta.value); };
+  const mic = $('#hq-mic', root);
+  if (mic) micToggle(mic, '🎙 Sag, wo du bist', t => { ta.value = t; start(t); }, live => { ta.value = live || ''; }, 'de-DE');
+}
+
+views.coach = function (root, arg) {
   if (talkLocked()) { views.locked(root); return; }
+  if (arg === 'story') { quickStoryView(root); return; }
+  if (arg === 'here') { hereView(root); return; }
   if (!talkCfg.key) {
     root.innerHTML = `<h1>🧭 Was jetzt?</h1><div class="card stack"><p>Hier erzählst du, wo du gerade bist und was los ist – der Coach kennt deinen Lernstand und sagt dir, was jetzt am meisten bringt.</p>
       <p>Dafür braucht die App einmal deinen Claude-Schlüssel.</p><a class="btn primary big" href="#talk/setup" id="co-setup">Schlüssel einrichten</a></div>
-      ${chainTarget() ? `<a class="btn big" href="${chainTarget().href}">🎧 Ohne Schlüssel: Geschichte mitsprechen</a>` : ''}`;
+      ${chainTarget() ? `<a class="btn big" id="co-story" href="#coach/story">📖 Ohne Schlüssel: Kurz meine Geschichte</a>` : ''}
+      <a class="btn big" id="co-here" href="#coach/here" style="margin-top:8px">📍 Wo bin ich gerade? (ohne Schlüssel: bekannte Wörter)</a>`;
     $('#co-setup', root).onclick = () => sessionStorage.setItem('sl.setupBack', '#coach');
     return;
   }
@@ -7921,6 +8259,12 @@ views.coach = function (root) {
   const last = hist.slice(-6);
   const spent = hist.reduce((n, m) => n + (m.cost || 0), 0);
   root.innerHTML = `<h1>🧭 Was jetzt?</h1>
+    <div class="row" id="co-quick" style="gap:8px;margin-bottom:12px">
+      ${chainTarget() ? `<a class="btn primary big grow" id="co-story" href="#coach/story" style="text-align:center">📖 Kurz meine Geschichte<br><span class="small">Stand + kurze Übung, nur Ton</span></a>` : ''}
+      <a class="btn big grow" id="co-here" href="#coach/here" style="text-align:center">📍 Wo bin ich gerade?<br><span class="small">kurze Abfrage zu deiner Umgebung</span></a>
+    </div>
+    ${keyNotice()}
+    <p class="small muted" style="margin:0 0 6px">Oder erzähl mir, was los ist:</p>
     ${last.length ? `<div class="stack" id="co-hist">${last.map((m, i) => m.role === 'user' ? `<div class="card small" style="margin-left:24px"><b>Du:</b> ${esc(m.text)}</div>`
       : `<div class="card coach-a"><p style="margin:0">${esc(m.reply)}</p>
         ${(m.practice || []).length ? `<ul class="list" style="margin-top:8px">${m.practice.map((p, j) => `<li><button class="btn small" data-cp="${i}-${j}">🔊</button><div class="grow"><div class="t">${esc(p.t)}</div><div class="d">${esc(p.de)}</div></div></li>`).join('')}</ul>` : ''}
@@ -7944,6 +8288,72 @@ views.coach = function (root) {
   const clr = $('#co-clear', root);
   if (clr) clr.onclick = () => { save('sl.coach.' + settings.lang, []); views.coach(root); };
 };
+
+// ---------- 💬 Chatfenster auf jeder Seite (27.12.2026) ----------
+// Wunsch Ricky: „ein Chat, der über der ganzen App steht“ – z. B. nach einer Korrektur fragen „Ich dachte, bisogno heißt
+// ich brauche?“. Derselbe Ansprechpartner wie „Was jetzt?“ (gleicher Verlauf sl.coach.*, gleiche Antwortform), dazu sieht
+// er den sichtbaren Text der aktuellen Seite (verdeckte Lösungen nicht, innerText). Claude Haiku, geschätzt unter 0,1 Cent.
+const CHAT_SCREEN_MAX = 3500;
+let chatOpen = false, chatScreen = null;
+function chatScreenText() {
+  const v = $('#view');
+  const t = (v ? v.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
+  return { page: location.hash || '#home', text: t.length > CHAT_SCREEN_MAX ? t.slice(0, CHAT_SCREEN_MAX) + ' …' : t };
+}
+function chatInit() {
+  if ($('#chat-fab')) return;
+  const fab = document.createElement('button');
+  fab.id = 'chat-fab'; fab.className = 'chat-fab'; fab.type = 'button'; fab.title = 'Frag mich'; fab.textContent = '💬';
+  const panel = document.createElement('div');
+  panel.id = 'chat-panel'; panel.className = 'chat-panel'; panel.hidden = true;
+  document.body.append(fab, panel);
+  fab.onclick = () => { if (chatOpen) chatClose(); else { chatScreen = chatScreenText(); chatOpen = true; chatRender(); } };
+}
+function chatClose() { chatOpen = false; cancelDictation(); const p = $('#chat-panel'); if (p) p.hidden = true; }
+// Auf „Was jetzt?“ (dort ist der Coach schon groß), bei Kindersperre und während einer Ton-Runde ausgeblendet
+function chatFabUpdate() {
+  chatInit();
+  const hide = talkLocked() || location.hash.startsWith('#coach') || !!driveRun;
+  $('#chat-fab').hidden = hide;
+  if (hide || chatOpen) chatClose();
+}
+function chatRender() {
+  const panel = $('#chat-panel');
+  if (!panel || !chatOpen) return;
+  panel.hidden = false;
+  if (!talkCfg.key) {
+    panel.innerHTML = `<div class="row between"><b>💬 Frag mich</b><button class="btn small" id="ch-x">✕</button></div>
+      <p class="small">Hier kannst du zu allem fragen, was du gerade siehst. Dafür braucht die App einmal deinen Claude-Schlüssel.</p>
+      <a class="btn primary" href="#talk/setup" id="ch-setup">Schlüssel einrichten</a>`;
+    $('#ch-x', panel).onclick = chatClose;
+    return;
+  }
+  const hist = coachLoad().slice(-6);
+  panel.innerHTML = `<div class="row between"><b>💬 Frag mich</b><button class="btn small" id="ch-x">✕</button></div>
+    ${keyNotice()}
+    <div class="chat-msgs" id="ch-msgs">${hist.length ? hist.map((m, i) => m.role === 'user' ? `<div class="chat-me">${esc(m.text)}</div>`
+      : `<div class="chat-bot">${esc(m.reply)}${(m.practice || []).map((p, j) => `<div class="small" style="margin-top:4px"><button class="btn small" data-chp="${i}-${j}">🔊</button> <b>${esc(p.t)}</b> – ${esc(p.de)}</div>`).join('')}
+        ${coachHref(m.action) && i === hist.length - 1 ? `<a class="btn small primary" href="${coachHref(m.action)}" style="margin-top:6px">▶ ${COACH_ACTIONS[m.action].icon} ${esc(COACH_ACTIONS[m.action].label)}</a>` : ''}</div>`).join('')
+      : '<p class="muted small">Frag mich zu allem, was du gerade siehst – zum Beispiel „Ich dachte, bisogno heißt ich brauche?“</p>'}
+      ${coachBusy ? '<div class="chat-bot muted">🤖 Moment …</div>' : ''}</div>
+    <div class="row" style="gap:6px;margin-top:8px">
+      <input type="text" id="ch-in" class="grow" placeholder="Deine Frage …" autocomplete="off">
+      ${SR ? '<button class="btn" id="ch-mic" title="Sprechen">🎙</button>' : ''}
+      <button class="btn primary" id="ch-send" ${coachBusy ? 'disabled' : ''}>➤</button>
+    </div>`;
+  const box = $('#ch-msgs', panel); box.scrollTop = box.scrollHeight;
+  const inp = $('#ch-in', panel);
+  const send = () => { cancelDictation(); const t = inp.value.trim(); if (t) chatAsk(t); };
+  $('#ch-x', panel).onclick = chatClose;
+  $('#ch-send', panel).onclick = send;
+  inp.onkeydown = e => { if (e.key === 'Enter') send(); };
+  const mic = $('#ch-mic', panel);
+  if (mic) micToggle(mic, '🎙', t => { inp.value = t; send(); }, live => { inp.value = live || ''; }, 'de-DE');
+  $$('[data-chp]', panel).forEach(b => { b.onclick = () => { const [i, j] = b.dataset.chp.split('-').map(Number); speak(hist[i].practice[j].t); }; });
+}
+async function chatAsk(text) {
+  await coachAsk(null, text, { screen: chatScreen || chatScreenText(), onUpdate: chatRender, quiet: true });
+}
 
 async function autoSync() {
   // Laufenden Auto-Modus nicht durch Neuaufbau abbrechen – grade() arbeitet ohnehin mit dem neuen state
@@ -7974,6 +8384,7 @@ function route() {
   const root = $('#view');
   views[view](root, arg);
   window.scrollTo(0, 0);
+  chatFabUpdate();
 }
 $$('#lang-switch button').forEach(b => {
   b.onclick = () => {

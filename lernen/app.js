@@ -448,7 +448,7 @@ function pickVoice(lang) {
 let currentUtterance = null; // Referenz halten, sonst feuert onend in Chrome manchmal nicht
 // Jedes Vorlesen stoppen (Handy-Stimme und Google-Ton)
 let speakSeq = 0;
-function stopSpeech() { speakSeq++; if (window.speechSynthesis) speechSynthesis.cancel(); gttsStop(); }
+function stopSpeech() { speakSeq++; if (window.speechSynthesis) speechSynthesis.cancel(); gttsStop(); bookStop(); }
 function speak(text, opts = {}) {
   stopSpeech();
   // Klammerzusätze nicht vorlesen, „a / b“ als kurze Pause statt „Schrägstrich“
@@ -2756,6 +2756,91 @@ async function readSentence(book, s, token, next) {
   // Handy-Stimmen (kostenlos): Teile wie bei Google, jede Person mit eigener Stimme oder verstellter Tonhöhe/Tempo
   for (const p of speechParts(s)) { if (token && token.stop) return; await speakP(p.t, deviceVoiceFor(book, p.sp)); }
 }
+// Rückmeldung 28.12.2026: Geschichte bei gesperrtem Bildschirm weiterhören, wie Musik bei Spotify (Handy in die Hosentasche,
+// Kopfhörer). Vorher: pro Satz ein neuer Ton mit Pause dazwischen – Android hält die Seite in der Pause an; die Handy-Stimme
+// bricht beim Sperren sowieso ab. Darum mit Google-Stimme das ganze Kapitel als EINE Tondatei (WAV) zusammenbauen und über ein
+// einziges <audio> abspielen, Steuerung auf dem Sperrbildschirm über die Media Session. Ohne Google-Schlüssel geht das nicht.
+const BOOK_RATE = 24000, BOOK_GAP = 0.45; // Abtastrate der Google-Stimmen, Pause zwischen Sätzen (s)
+let bookPack = null, bookAudio = null, bookEnd = null;
+function bookAudioOk() { return gttsOn() && !!(window.OfflineAudioContext || window.webkitOfflineAudioContext) && !!window.Audio; }
+async function chapterAudio(book, ch, onProgress) {
+  const key = book.id + '|' + ch.n + '|' + ch.sentences.map(s => (s.sp || '') + ':' + s.t).join('|');
+  if (bookPack && bookPack.key === key) return bookPack;
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new Ctx(1, 1, BOOK_RATE); // nur zum Entpacken, spielt nichts ab (kein Bluetooth-Problem wie mit AudioContext)
+  const n = ch.sentences.length, pcm = new Array(n);
+  let done = 0;
+  const one = async i => {
+    const parts = await sentenceParts(book, ch.sentences[i]);
+    const bufs = [];
+    for (const p of parts) {
+      const ab = await (await fetch(await gttsClip(p.t, p.voice))).arrayBuffer();
+      bufs.push((await ctx.decodeAudioData(ab)).getChannelData(0));
+    }
+    pcm[i] = bufs;
+    onProgress && onProgress(++done, n);
+  };
+  for (let i = 0; i < n; i += 4) await Promise.all([i, i + 1, i + 2, i + 3].filter(k => k < n).map(one)); // je 4 Sätze gleichzeitig laden
+  const gap = Math.round(BOOK_GAP * BOOK_RATE);
+  const total = pcm.reduce((sum, bufs) => sum + bufs.reduce((x, b) => x + b.length, 0) + gap, 0);
+  const buf = new ArrayBuffer(44 + total * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let k = 0; k < s.length; k++) v.setUint8(o + k, s.charCodeAt(k)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, BOOK_RATE, true);
+  v.setUint32(28, BOOK_RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, total * 2, true);
+  const marks = [];
+  let pos = 0;
+  pcm.forEach((bufs, i) => {
+    const t0 = pos / BOOK_RATE;
+    bufs.forEach(b => { for (let k = 0; k < b.length; k++) v.setInt16(44 + (pos++) * 2, Math.max(-1, Math.min(1, b[k])) * 32767, true); });
+    pos += gap; // Stille ist schon 0
+    marks.push({ i, t0, t1: pos / BOOK_RATE });
+  });
+  if (bookPack) URL.revokeObjectURL(bookPack.url);
+  bookPack = { key, url: URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })), marks };
+  return bookPack;
+}
+function bookStop() {
+  if (bookAudio) { const a = bookAudio; a.onpause = a.onplay = a.onended = a.onerror = a.ontimeupdate = null; a.pause(); }
+  if ('mediaSession' in navigator && bookEnd) {
+    const ms = navigator.mediaSession;
+    ['play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'].forEach(k => { try { ms.setActionHandler(k, null); } catch (e) {} });
+    ms.metadata = null; ms.playbackState = 'none';
+  }
+  const f = bookEnd; bookEnd = null; if (f) f();
+}
+// Kapitel-Ton abspielen; onMark(i) bei jedem neuen Satz. Promise endet am Schluss (ohne Schleife) oder bei Stopp.
+function playChapterAudio(book, ch, pack, onMark) {
+  bookStop();
+  return new Promise(res => {
+    const a = bookAudio = bookAudio || new Audio();
+    bookEnd = res;
+    a.src = pack.url;
+    a.loop = !!book.loop;
+    a.playbackRate = settings.rate || 1;
+    let cur = -1;
+    const at = () => { const t = a.currentTime; const m = pack.marks.find(x => t < x.t1) || pack.marks[pack.marks.length - 1]; return m ? m.i : 0; };
+    a.ontimeupdate = () => { const i = at(); if (i !== cur) { cur = i; onMark(i); } };
+    a.onended = () => { if (!a.loop) bookStop(); };
+    a.onerror = () => bookStop();
+    const jump = d => { const i = Math.max(0, Math.min(pack.marks.length - 1, at() + d)); a.currentTime = pack.marks[i].t0; };
+    if ('mediaSession' in navigator) {
+      const ms = navigator.mediaSession;
+      try { ms.metadata = new MediaMetadata({ title: ch.title, artist: book.title, album: 'Sprachtraining', artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }] }); } catch (e) {}
+      const h = (k, f) => { try { ms.setActionHandler(k, f); } catch (e) {} };
+      h('play', () => a.play());
+      h('pause', () => a.pause());
+      h('stop', () => bookStop());
+      h('previoustrack', () => jump(-1)); // ⏮ = Satz zurück
+      h('nexttrack', () => jump(1)); // ⏭ = Satz weiter
+      h('seekbackward', () => { a.currentTime = Math.max(0, a.currentTime - 10); });
+      h('seekforward', () => { a.currentTime = Math.min(a.duration || 0, a.currentTime + 10); });
+      a.onplay = () => { ms.playbackState = 'playing'; };
+      a.onpause = () => { ms.playbackState = 'paused'; };
+    }
+    a.play().catch(() => bookStop());
+  });
+}
 // Rückmeldung 23.12.2026: Personen auch ohne Google-Schlüssel unterscheiden. Android hat oft nur eine italienische Stimme →
 // dann Tonhöhe + Tempo: Männer tiefer, Frauen höher, die zweite Person gleichen Geschlechts noch etwas anders.
 const DEV_LOOK = { m: [[0.8, 0.95], [0.65, 1.05], [0.9, 0.88]], f: [[1.3, 1.0], [1.5, 1.08], [1.18, 0.92]] };
@@ -2807,7 +2892,7 @@ function readChapter(root, book, ch) {
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
       <label class="inline small" style="margin:0"><input type="checkbox" id="rd-loop" ${book.loop ? 'checked' : ''}> 🔁 Schleife</label>
     </div>
-    <p class="muted small" style="margin:0 0 8px">${gttsOn() ? '🔊 Erzähler + eigene Stimme pro Person (Google)' : '🗣 Erzähler + Personen mit Handy-Stimmen (kostenlos). Natürlicher klingt es mit <a href="#talk/setup">Google-Stimmen</a>.'}</p>
+    <p class="muted small" style="margin:0 0 8px">${gttsOn() ? '🔊 Erzähler + eigene Stimme pro Person (Google). 🎧 Läuft auch bei gesperrtem Handy weiter (Pause/Weiter auf dem Sperrbildschirm).' : '🗣 Erzähler + Personen mit Handy-Stimmen (kostenlos). Die Handy-Stimme stoppt, wenn du den Bildschirm sperrst. Mit <a href="#talk/setup">Google-Stimmen</a> klingt es natürlicher und läuft in der Hosentasche weiter.'}</p>
     ${sentRepSelect('rd-rep')}
     <div class="card reader" id="rd-text">${ch.sentences.map((s, i) => `${s.para && i ? '</p>' : ''}${s.para || !i ? '<p>' : ''}<span class="rs" data-s="${i}">${(s.words && s.words.length ? s.words : s.t.split(/\s+/).map(t => ({ t, de: '' }))).map((w, j) => `<span class="rw" data-w="${i}-${j}">${esc(w.t)}</span>`).join(' ')}</span> `).join('')}</p></div>
     <div id="rd-pop" class="rpop" hidden></div>
@@ -2900,6 +2985,26 @@ function readChapter(root, book, ch) {
       btn.textContent = '🤖 Stimmen verteilen …';
       try { await tagSpeakers(book, ch); } catch (e) { toast('Personen nicht erkannt – alles mit Erzählerstimme. ' + e.message); ch.voiced = true; }
       if (token.stop) return;
+    }
+    const mark = i => {
+      $$('.rs', root).forEach(x => x.classList.toggle('now', Number(x.dataset.s) === i));
+      const el = $(`.rs[data-s="${i}"]`, root);
+      if (el && !document.hidden) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    // Mit Google-Stimme: ganzes Kapitel als eine Tondatei → läuft auch bei gesperrtem Bildschirm weiter
+    if (bookAudioOk() && !token.gfail) {
+      try {
+        const pack = await chapterAudio(book, ch, (k, n) => { if (!token.stop) btn.textContent = `🎧 Wird vorbereitet … ${k}/${n}`; });
+        if (token.stop) return;
+        btn.textContent = '■ Stopp';
+        await playChapterAudio(book, ch, pack, mark);
+        if (readToken === token) stopRead();
+        return;
+      } catch (e) {
+        if (token.stop) return;
+        console.warn('Hörbuch', e);
+        toast('Am Stück ging nicht – ich lese Satz für Satz (stoppt bei gesperrtem Bildschirm).');
+      }
     }
     btn.textContent = '■ Stopp';
     do {

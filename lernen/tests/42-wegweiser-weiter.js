@@ -5,6 +5,7 @@ const URL = 'http://localhost:8765/';
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.addInitScript(() => { const s = JSON.parse(localStorage.getItem('sl.settings') || '{}'); s.probe = false; localStorage.setItem('sl.settings', JSON.stringify(s)); }); // Hör-Probe (Test 62) hier aus
   const reqs = [];
   await ctx.route('https://api.anthropic.com/**', async route => {
     const r = route.request();

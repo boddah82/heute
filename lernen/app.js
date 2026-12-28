@@ -1196,6 +1196,7 @@ function pathNextLink(book, ch) {
   if (book && ch) {
     const open = chapterSteps(book, ch).find(s => !s.done);
     if (open) return `<a class="btn primary big" id="path-next" href="${open.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${open.icon} ${esc(open.title)} <span class="small">(Schritt ${CH_STEPS.findIndex(s => s.key === open.key) + 1} von 4)</span></a>`;
+    if (probeNeeded(ch) === 'post') return `<a class="btn primary big" id="path-next" href="#read/${book.id}~${ch.n}~probe" style="display:block;margin-top:10px;text-align:center">▶ Weiter: 👂 Hör-Probe nachher <span class="small">(1 Min. – wie viel verstehst du jetzt?)</span></a>`;
     const st = storyState(book);
     if (st.finished) return storyDoneCard(st);
     return `<div class="card" id="path-next" style="margin-top:10px"><b>🎉 Kapitel ${ch.n} von ${st.goal} geschafft!</b><p class="small" style="margin:4px 0 0">Alle vier Schritte erledigt. Weiter, wann du willst.</p>${st.next ? `<a class="btn primary big" href="${st.next.href}" style="display:block;margin-top:8px;text-align:center">▶ Weiter: ${st.next.icon} ${esc(st.next.title)}</a>` : ''}</div>`;
@@ -1232,10 +1233,134 @@ function pathCard(p) {
     <p class="muted small" style="margin:0 0 6px">${st.pct} % der Geschichte${st.cur ? ` · Kapitel ${st.n}: Schritt ${Math.min(4, st.stepsDone + 1)} von 4` : ''}</p>
     ${st.steps.map((s, i) => `<a class="plan-step${s.done ? ' done' : ''}" href="${s.href}"><span class="num">${s.done ? '✓' : '①②③④'[i]}</span><span class="grow"><b>${s.icon} ${esc(s.title)}</b><span class="meta">${esc(s.why)}</span></span><span>›</span></a>`).join('')}
     ${nx ? `<a class="btn primary big" id="path-go" href="${nx.href}" style="display:block;margin-top:10px;text-align:center">▶ Weiter: ${nx.icon} ${esc(nx.title)}</a>${nx.key === 'write' ? `<p class="muted small" style="margin:4px 0 0">${esc(nx.why)}</p>` : ''}` : ''}
+    ${(() => { const c = st.book.chapters.find(x => probeNeeded(x) === 'post'); return c ? `<a class="small" id="path-probe" href="#read/${st.book.id}~${c.n}~probe" style="display:block;margin-top:8px">👂 Kapitel ${c.n}: Hör-Probe nachher (1 Min.) – vorher ${probePct(c.probe.pre)} %</a>` : ''; })()}
     ${p.cardStep ? `<a class="small" id="path-due" href="${p.cardStep.href}" style="display:block;margin-top:8px">🃏 Nebenbei: ${esc(p.cardStep.title)} – ${esc(p.cardStep.why)}</a>` : ''}
     <a class="small" id="path-books" href="#read" style="display:block;margin-top:6px">📚 Andere Geschichte / neue Geschichte</a>
     <p class="muted small" style="margin:8px 0 0">Kein Tagesziel: mach so viel oder so wenig, wie du magst. Ein Kapitel ist geschafft, wenn alle vier Schritte erledigt sind. Nach Kapitel ${st.goal} ist die Geschichte zu Ende.</p>
   </div>`;
+}
+
+// ---------- 👂 Hör-Probe + 📈 Fortschritt (28.12.2026) ----------
+// Ricky: „gefühlt geht nichts vorwärts … keine Referenz“. Messen, was man spürt: Wie viel verstehe ich beim Hören?
+// Pro Kapitel PROBE_N Sätze nur hören und selbst einschätzen (2 = verstanden, 1 = halb, 0 = kaum):
+// vorher (vor dem ersten Lesen, frischer Text = echtes Hörverstehen) und nachher (nach den vier Schritten).
+// Gespeichert am Kapitel: ch.probe = { idx: [Satz-Nr.], pre: { ts, pts, max, r }, post: {…}, skip }.
+// Dazu Sprechen: Wörter beim Nacherzählen (ch.retell.firstWords bzw. said) und bester 4-3-2-Durchgang. Kostenlos, ohne Claude.
+const PROBE_N = 6;
+function probeIdx(ch) {
+  const all = ch.sentences.map((s, i) => i);
+  const long = all.filter(i => (ch.sentences[i].t || '').split(/\s+/).length >= 3);
+  return (long.length >= PROBE_N ? long : all).slice(0, PROBE_N);
+}
+function probePct(x) { return x && x.max ? Math.round(x.pts / x.max * 100) : null; }
+// 'pre' = vor dem Lesen anbieten, 'post' = nach den vier Schritten, sonst null
+function probeNeeded(ch) {
+  const p = ch.probe || {};
+  if (settings.probe !== false && !ch.readTs && !ch.opened && !p.pre && !p.skip && ch.sentences.length >= 2) return 'pre';
+  if (p.pre && !p.post && chapterDone(ch)) return 'post';
+  return null;
+}
+function countWords(t) { return (t || '').replace(/\[DE:[^\]]*\]/g, ' ').split(/\s+/).filter(w => /\p{L}/u.test(w)).length; }
+function progressRows() {
+  const rows = [];
+  books().forEach(b => b.chapters.forEach(c => {
+    const p = c.probe || {}, r = c.retell || {};
+    const said = r.firstWords || (r.said ? countWords(r.said) : 0);
+    const flow = Math.max(0, ...(r.rounds || []).map(x => x.words || 0));
+    if (!p.pre && !p.post && !said && !flow) return;
+    rows.push({ b, c, ts: (p.pre && p.pre.ts) || r.ts || c.readTs || c.ts || 0, pre: probePct(p.pre), post: probePct(p.post), said, flow });
+  }));
+  return rows.sort((x, y) => x.ts - y.ts);
+}
+function progressSummary(rows = progressRows()) {
+  const pre = rows.filter(x => x.pre !== null), both = rows.filter(x => x.pre !== null && x.post !== null), sp = rows.filter(x => x.said);
+  const lines = [];
+  if (pre.length >= 2) lines.push(`👂 Verstehen beim ersten Hören: <b>${pre[0].pre} %</b> → <b>${pre[pre.length - 1].pre} %</b> <span class="muted">(${pre.length} Kapitel)</span>`);
+  else if (pre.length) lines.push(`👂 Verstehen beim ersten Hören: <b>${pre[0].pre} %</b> <span class="muted">(ab dem nächsten Kapitel mit Vergleich)</span>`);
+  if (both.length) { const x = both[both.length - 1]; lines.push(`📖 „${esc(x.c.title)}“: vorher <b>${x.pre} %</b> → nachher <b>${x.post} %</b>`); }
+  if (sp.length >= 2) lines.push(`🗣 Nacherzählen: <b>${sp[0].said}</b> → <b>${sp[sp.length - 1].said}</b> Wörter`);
+  else if (sp.length) lines.push(`🗣 Nacherzählen: <b>${sp[0].said}</b> Wörter`);
+  return lines;
+}
+function progressHomeCard() {
+  const lines = progressSummary();
+  if (!lines.length && !learningPath()) return '';
+  return `<a class="card" id="home-progress" href="#progress" style="display:block;text-decoration:none;color:var(--text)">
+    <div class="row between"><b>📈 Dein Fortschritt</b><span class="muted small">Verlauf ›</span></div>
+    ${lines.length ? lines.map(l => `<p class="small" style="margin:4px 0 0">${l}</p>`).join('') : '<p class="small" style="margin:4px 0 0">Noch keine Messung. Beim nächsten neuen Kapitel startet die 👂 Hör-Probe (1 Minute) – dann hast du deinen Startwert.</p>'}
+  </a>`;
+}
+views.progress = function (root) {
+  const rows = progressRows(), lines = progressSummary(rows);
+  const bar = (v, cls) => v === null ? '' : `<div class="progress" style="margin:2px 0;height:8px"><div style="width:${v}%${cls ? ';opacity:.45' : ''}"></div></div>`;
+  root.innerHTML = `<h1>📈 Dein Fortschritt</h1>
+    <div class="card">${lines.length ? lines.map(l => `<p style="margin:4px 0">${l}</p>`).join('') : '<p>Noch keine Messung. Beim nächsten neuen Kapitel startet die 👂 Hör-Probe automatisch, vor dem Lesen. Nach den vier Schritten kommt sie nochmal.</p>'}</div>
+    ${rows.length ? `<div class="card"><b>Pro Kapitel</b>
+      <ul class="list" style="margin-top:6px">${rows.map(x => `<li style="display:block"><div class="small"><b>${esc(x.c.title)}</b> <span class="muted">· ${esc(x.b.title || '')} · ${new Date(x.ts).toLocaleDateString('de-DE')}</span></div>
+        ${x.pre !== null ? `<div class="small">👂 vorher ${x.pre} %${x.post !== null ? ` → nachher <b>${x.post} %</b>` : ''}</div>${bar(x.pre, true)}${bar(x.post)}` : ''}
+        ${x.said || x.flow ? `<div class="small">${x.said ? `🗣 ${x.said} Wörter nacherzählt` : ''}${x.said && x.flow ? ' · ' : ''}${x.flow ? `⏱ 4-3-2: bis ${x.flow} Wörter` : ''}</div>` : ''}</li>`).join('')}</ul></div>` : ''}
+    <div class="card"><p class="small" style="margin:0">Wichtig ist die Richtung über mehrere Kapitel, nicht ein einzelner Wert: Manche Kapitel sind schwerer als andere. Die Hör-Probe ist deine eigene Einschätzung – sei ehrlich, dann stimmt die Kurve.</p>
+      <p class="small" style="margin:6px 0 0">Außerdem: ${secureWordCount()} Wörter sicher · <a href="#week">📅 Wochen-Check</a></p>
+      <label class="small" style="display:block;margin-top:8px"><input type="checkbox" id="pg-probe" ${settings.probe === false ? '' : 'checked'}> 👂 Hör-Probe bei neuen Kapiteln anbieten</label></div>`;
+  $('#pg-probe', root).onchange = e => { settings.probe = e.target.checked; saveSettings(); };
+};
+function probeView(root, book, ch) {
+  const p = ch.probe = ch.probe || {};
+  const which = p.pre ? 'post' : 'pre'; // „vorher“ nur einmal (danach kennt man den Text)
+  if (!p.idx || !p.idx.length) p.idx = probeIdx(ch);
+  const idx = p.idx.filter(i => ch.sentences[i]);
+  const back = `#read/${book.id}~${ch.n}`;
+  let i = 0, rated = null;
+  const r = [];
+  const play = () => speak(ch.sentences[idx[i]].t);
+  function finish() {
+    const pts = r.reduce((a, x) => a + x, 0);
+    p[which] = { ts: Date.now(), pts, max: idx.length * 2, r };
+    delete p.skip;
+    addXP(3);
+    persist();
+    const pct = probePct(p[which]);
+    const earlier = progressRows().filter(x => x.c !== ch && x.pre !== null).slice(-3);
+    root.innerHTML = `<a href="${back}" class="small">‹ ${esc(ch.title)}</a>
+      ${which === 'pre'
+        ? `<div class="card flash" id="pb-result"><div class="target">${pct} %</div><p>So viel verstehst du beim ersten Hören.</p>
+            ${earlier.length ? `<p class="small">Frühere Kapitel beim ersten Hören: ${earlier.map(x => x.pre + ' %').join(', ')}</p>` : '<p class="small">Das ist dein Startwert. Jedes neue Kapitel bekommt so eine Probe – so siehst du, ob es vorwärtsgeht.</p>'}
+            <p class="small">Nach den vier Schritten kommen dieselben ${idx.length} Sätze nochmal.</p></div>
+          <a class="btn primary big" id="pb-read" href="${back}" style="display:block;text-align:center">▶ Jetzt lesen</a>`
+        : `<div class="card flash" id="pb-result"><div class="target">${probePct(p.pre)} % → ${pct} %</div><p>${pct > probePct(p.pre) ? `Vorher ${probePct(p.pre)} %, jetzt ${pct} %. Das hast du in diesem Kapitel dazugewonnen.` : 'Gleich geblieben – auch das ist eine ehrliche Messung. Wörter-Runde oder Mitsprechen helfen beim nächsten Mal.'}</p></div>
+          ${pathNextLink(book, ch)}`}
+      <a class="small" href="#progress" style="display:block;margin-top:10px">📈 Ganzer Verlauf</a>`;
+  }
+  function show() {
+    if (i >= idx.length) { finish(); return; }
+    const s = ch.sentences[idx[i]];
+    root.innerHTML = `<div class="row between small"><a href="${back}">‹ ${esc(ch.title)}</a><span>${i + 1} / ${idx.length}</span></div>
+      <h1 style="margin-bottom:4px">👂 Hör-Probe ${which === 'pre' ? 'vorher' : 'nachher'}</h1>
+      <p class="muted small" style="margin:0 0 8px">Nur hören, kein Text. Wie viel verstehst du? Ehrlich sein – das ist deine Messlatte.</p>
+      <div class="progress" style="margin:0 0 12px"><div style="width:${i / idx.length * 100}%"></div></div>
+      <div class="card flash"><button class="btn big" id="pb-play">🔊 Nochmal hören</button>
+        ${rated !== null ? `<div class="sentence" style="margin-top:10px">${esc(s.t)}</div><div class="native">${esc(s.de || s.d || '')}</div>` : ''}</div>
+      ${rated === null ? `<div class="row rate" id="pb-rate">
+        <button class="btn grow again" data-r="0">❌ Kaum</button>
+        <button class="btn grow hard" data-r="1">〰️ Halb</button>
+        <button class="btn grow good" data-r="2">✅ Verstanden</button></div>`
+      : `<button class="btn primary big" id="pb-next" style="width:100%">${i + 1 < idx.length ? 'Weiter ›' : 'Ergebnis ›'}</button>`}`;
+    $('#pb-play', root).onclick = play;
+    if (rated === null) {
+      $$('#pb-rate [data-r]', root).forEach(b => { b.onclick = () => { rated = Number(b.dataset.r); r.push(rated); show(); }; });
+    } else $('#pb-next', root).onclick = () => { stopSpeech(); i++; rated = null; show(); if (i < idx.length) play(); };
+  }
+  show();
+  play();
+}
+function probeIntro(root, book, ch) {
+  root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#progress">📈 Fortschritt</a></div>
+    <h1 style="margin-bottom:4px">${esc(ch.title)}</h1>
+    <div class="card plan" id="pb-intro"><b>👂 Erst nur hören (1 Minute)</b>
+      <p class="small" style="margin:6px 0">Bevor du den Text siehst: ${probeIdx(ch).length} Sätze aus dem Kapitel anhören und sagen, wie viel du verstehst. Nach den vier Schritten kommt dieselbe Probe nochmal – so siehst du schwarz auf weiß, was das Kapitel gebracht hat.</p>
+      <a class="btn primary big" id="pb-start" href="#read/${book.id}~${ch.n}~probe" style="display:block;text-align:center">▶ Hör-Probe starten</a>
+      <button class="btn small" id="pb-skip" style="margin-top:8px">Diesmal überspringen, gleich lesen</button></div>`;
+  $('#pb-skip', root).onclick = () => { ch.probe = Object.assign(ch.probe || {}, { skip: true }); persist(); readChapter(root, book, ch); };
 }
 
 // ---------- „Heute zuerst“: lerngerechte Empfehlung nach festen Regeln ----------
@@ -1518,6 +1643,7 @@ views.home = function (root) {
     ${voiceNotice()}
     ${keyNotice()}
     ${path ? pathCard(path) : ''}
+    ${progressHomeCard()}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
     <div class="card">
@@ -2300,7 +2426,7 @@ views.read = function (root, arg) {
     else nextChapter(root, book);
     return;
   }
-  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'chain') chainView(root, book, ch); else if (mode === 'retell' || mode === 'flow' || mode === 'again') { if (mode !== 'retell') { retellStep = mode === 'flow' ? { id: retellKey(book, ch), step: '432', round: 0, words: [] } : { id: retellKey(book, ch), step: 'say' }; history.replaceState(null, '', `#read/${book.id}~${ch.n}~retell`); } retellView(root, book, ch); } else readChapter(root, book, ch); return; } }
+  if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'chain') chainView(root, book, ch); else if (mode === 'probe') probeView(root, book, ch); else if (mode === 'retell' || mode === 'flow' || mode === 'again') { if (mode !== 'retell') { retellStep = mode === 'flow' ? { id: retellKey(book, ch), step: '432', round: 0, words: [] } : { id: retellKey(book, ch), step: 'say' }; history.replaceState(null, '', `#read/${book.id}~${ch.n}~retell`); } retellView(root, book, ch); } else (!mode && probeNeeded(ch) === 'pre' ? probeIntro : readChapter)(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
   const opts = Object.assign({ theme: 0, len: 1, custom: '' }, load('sl.read', {}));
@@ -2913,6 +3039,7 @@ function mergeCast(book, cast) {
 let readToken = null;
 function readChapter(root, book, ch) {
   const isLast = ch.n === book.chapters.length;
+  if (!ch.opened) { ch.opened = Date.now(); persist(); } // Text gesehen → keine Hör-Probe „vorher“ mehr
   const clean = t => t.replace(/[.,!?;:«»"“”„()…—–]+/g, '').trim();
   save('sl.readcur', book.id);
   root.innerHTML = `<div class="row between small"><a href="#read/${book.id}">‹ ${esc(book.title)}</a><a href="#read" id="rd-all">📚 Alle Geschichten</a></div>
@@ -2920,6 +3047,7 @@ function readChapter(root, book, ch) {
     <p class="muted small">${book.video ? 'Text zum Video' : `Kapitel ${ch.n} von ${bookGoal(book)}${ch.n === bookGoal(book) ? ' (Finale)' : ''}`} · Wort antippen für die Bedeutung</p>
     ${ch.link && !book.video ? `<p class="small" style="margin:0 0 8px">${ch.n > 1 ? '↩ ' : '📖 '}${esc(ch.link)}</p>` : ''}
     ${isLast && ch.n > 1 && !book.video && talkCfg.key ? `<p class="muted small" style="margin:0 0 8px">Passt nicht zu Kapitel ${ch.n - 1}? <button class="btn small" id="rd-redo" ${readBusy ? 'disabled' : ''}>🔄 Neu schreiben</button></p>` : ''}
+    ${probeNeeded(ch) === 'post' ? `<a class="card plan" id="rd-probe" href="#read/${book.id}~${ch.n}~probe" style="display:block;text-decoration:none;color:var(--text)"><b>👂 Hör-Probe nachher (1 Minute)</b><p class="small" style="margin:4px 0 0">Vorher hast du ${probePct(ch.probe.pre)} % verstanden. Wie viel ist es jetzt?</p></a>` : ''}
     ${book.video ? ytBox(book, true) : ''}
     <div class="row" style="margin-bottom:8px">
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
@@ -3218,13 +3346,13 @@ function retellView(root, book, ch) {
   $('#rt-check', root).onclick = async () => {
     cancelDictation();
     const said = ta.value.trim();
-    if (!talkCfg.key) { if (said) { r.ok = Date.now(); persist(); } retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); return; }
+    if (!talkCfg.key) { if (said) { r.ok = Date.now(); r.firstWords = r.firstWords || countWords(said); persist(); } retellStep.step = '432'; retellStep.round = 0; retellStep.words = []; route(); return; }
     if (!said) { toast('Erst erzählen'); return; }
     if (retellBusy) return;
     retellBusy = true; route();
     try {
       const fb = await retellCorrect(book, ch, said);
-      r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now(); r.tries = (r.tries || 0) + 1; r.ok = r.ok || Date.now();
+      r.firstWords = r.firstWords || countWords(said); r.said = said; r.fb = fb.data; r.cost = fb.cost; r.draft = ''; r.ts = Date.now(); r.tries = (r.tries || 0) + 1; r.ok = r.ok || Date.now();
       retellToIsland(fb.data.sentences);
       dayLog().retells = (dayLog().retells || 0) + 1;
       addXP(5);

@@ -47,6 +47,20 @@ const MP3 = 'SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMQAAAAAAAAAAAAAA//OEwAA
   await p.evaluate(() => bookAudio.play());
   await p.click('#rd-play');
   console.log('Stopp:', await p.evaluate(() => bookAudio.paused && navigator.mediaSession.playbackState), '| Knopf:', await p.textContent('#rd-play'));
+  // Einschlafen: Anzeige + 3× / Minuten
+  console.log('Dauer-Anzeige:', await p.textContent('#rd-dur'));
+  await p.selectOption('#rd-run', 'm15');
+  console.log('15 Min.:', await p.textContent('#rd-dur'), '| gespeichert:', await p.evaluate(() => settings.storyRun));
+  await p.selectOption('#rd-run', 'x3');
+  let t0 = Date.now();
+  await p.click('#rd-play');
+  await p.waitForFunction(() => document.querySelector('#rd-play').textContent === '▶ Vorlesen', null, { timeout: 20000 });
+  const one = await p.evaluate(() => bookPack.dur);
+  console.log('3×: Dauer', ((Date.now() - t0) / 1000).toFixed(1), 's, erwartet ≈', (3 * one).toFixed(1), 's');
+  // Minuten: kurze Zeit direkt simuliert → wird leiser und hört auf
+  const r = await p.evaluate(async () => { const vols = []; const pr = playChapterAudio(state.books[0], state.books[0].chapters[0], bookPack, () => vols.push(bookAudio.volume), { mins: 0.05 }); const t = Date.now(); await pr; return { secs: (Date.now() - t) / 1000, minVol: Math.min(...vols) }; });
+  console.log('3 s Zeit: endet nach', r.secs.toFixed(1), 's | leiser:', r.minVol < 1);
+  await p.selectOption('#rd-run', 'x1');
   // kaputter Ton → Satz für Satz mit Meldung
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); bookPack = null; gttsMem.clear(); return ttsDB.clear ? ttsDB.clear() : null; }).catch(() => {});
   broken = true;

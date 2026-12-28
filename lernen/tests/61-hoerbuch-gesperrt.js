@@ -61,6 +61,18 @@ const MP3 = 'SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMQAAAAAAAAAAAAAA//OEwAA
   const r = await p.evaluate(async () => { const vols = []; const pr = playChapterAudio(state.books[0], state.books[0].chapters[0], bookPack, () => vols.push(bookAudio.volume), { mins: 0.05 }); const t = Date.now(); await pr; return { secs: (Date.now() - t) / 1000, minVol: Math.min(...vols) }; });
   console.log('3 s Zeit: endet nach', r.secs.toFixed(1), 's | leiser:', r.minVol < 1);
   await p.selectOption('#rd-run', 'x1');
+  // Tempo + Stücke (Rückmeldung „zu schnell“, „Blöcke immer wieder hören“)
+  const d0 = await p.textContent('#rd-dur');
+  await p.selectOption('#rd-tempo', 'slow'); await p.selectOption('#rd-chunk', '2');
+  console.log('Dauer vorher/nachher:', d0, '→', await p.textContent('#rd-dur'));
+  const n0 = synth;
+  await p.click('#rd-play');
+  await p.waitForFunction(() => bookAudio && !bookAudio.paused, null, { timeout: 10000 });
+  console.log('Tempo:', await p.evaluate(() => bookAudio.playbackRate), '| Reihenfolge:', await p.evaluate(() => bookPack.marks.map(m => m.i).join(',')), '| neue Abrufe:', synth - n0);
+  await p.selectOption('#rd-tempo', 'norm');
+  console.log('Tempo sofort geändert:', await p.evaluate(() => bookAudio.playbackRate));
+  await p.click('#rd-play');
+  await p.selectOption('#rd-chunk', '0');
   // kaputter Ton → Satz für Satz mit Meldung
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); bookPack = null; gttsMem.clear(); return ttsDB.clear ? ttsDB.clear() : null; }).catch(() => {});
   broken = true;

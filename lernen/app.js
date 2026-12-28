@@ -2761,11 +2761,31 @@ async function readSentence(book, s, token, next) {
 // bricht beim Sperren sowieso ab. Darum mit Google-Stimme das ganze Kapitel als EINE Tondatei (WAV) zusammenbauen und über ein
 // einziges <audio> abspielen, Steuerung auf dem Sperrbildschirm über die Media Session. Ohne Google-Schlüssel geht das nicht.
 const BOOK_RATE = 24000, BOOK_GAP = 0.45; // Abtastrate der Google-Stimmen, Pause zwischen Sätzen (s)
-let bookPack = null, bookAudio = null, bookEnd = null;
+let bookPack = null, bookAudio = null, bookEnd = null, bookPcm = null;
+// Rückmeldung 28.12.2026 abends: „teilweise zu schnell, komme nicht mit“ + „Blöcke, die ich immer wieder hören kann“.
+// Tempo nur fürs Vorlesen der Geschichten (Pause zwischen Sätzen wächst mit), Stücke = je 2–3 Sätze 2×/3× hintereinander.
+const STORY_TEMPOS = [['slow', '🐢 Langsam', 0.75, 0.9], ['mid', 'Mittel', 0.85, 0.6], ['norm', 'Normal', 1, 0.45]];
+function storyTempo() { return STORY_TEMPOS.find(t => t[0] === settings.storyTempo) || STORY_TEMPOS[1]; }
+const STORY_CHUNKS = [[0, 'Ganzes Kapitel'], [2, 'Stücke 2×'], [3, 'Stücke 3×']];
+// Abspiel-Reihenfolge: [{ i, gap }] – ohne Stücke jeder Satz einmal, mit Stücken (wie beim Mitsprechen, ≤ 3 Sätze) jedes Stück k×
+function playOrder(ch) {
+  const gap = storyTempo()[3], k = settings.storyChunk || 0;
+  if (!k) return ch.sentences.map((x, i) => ({ i, gap }));
+  const out = [];
+  chainChunks(ch).forEach(c => { for (let r = 0; r < k; r++) c.forEach((i, j) => out.push({ i, gap: j < c.length - 1 ? gap : r < k - 1 ? 1.5 : 2.5 })); });
+  return out;
+}
 function bookAudioOk() { return gttsOn() && !!(window.OfflineAudioContext || window.webkitOfflineAudioContext) && !!window.Audio; }
 async function chapterAudio(book, ch, onProgress) {
-  const key = book.id + '|' + ch.n + '|' + ch.sentences.map(s => (s.sp || '') + ':' + s.t).join('|');
+  const pkey = book.id + '|' + ch.n + '|' + ch.sentences.map(s => (s.sp || '') + ':' + s.t).join('|');
+  const order = playOrder(ch), key = pkey + '|' + JSON.stringify(order);
   if (bookPack && bookPack.key === key) return bookPack;
+  const pcm = bookPcm && bookPcm.key === pkey ? bookPcm.pcm : await chapterPcm(book, ch, onProgress);
+  bookPcm = { key: pkey, pcm };
+  return buildBookWav(key, pcm, order);
+}
+// Alle Sätze einmal laden und entpacken (bleibt fürs letzte Kapitel im Speicher, Tempo/Stücke wechseln ohne neu zu laden)
+async function chapterPcm(book, ch, onProgress) {
   const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new Ctx(1, 1, BOOK_RATE); // nur zum Entpacken, spielt nichts ab (kein Bluetooth-Problem wie mit AudioContext)
   const n = ch.sentences.length, pcm = new Array(n);
@@ -2781,8 +2801,10 @@ async function chapterAudio(book, ch, onProgress) {
     onProgress && onProgress(++done, n);
   };
   for (let i = 0; i < n; i += 4) await Promise.all([i, i + 1, i + 2, i + 3].filter(k => k < n).map(one)); // je 4 Sätze gleichzeitig laden
-  const gap = Math.round(BOOK_GAP * BOOK_RATE);
-  const total = pcm.reduce((sum, bufs) => sum + bufs.reduce((x, b) => x + b.length, 0) + gap, 0);
+  return pcm;
+}
+function buildBookWav(key, pcm, order) {
+  const total = order.reduce((sum, o) => sum + pcm[o.i].reduce((x, b) => x + b.length, 0) + Math.round(o.gap * BOOK_RATE), 0);
   const buf = new ArrayBuffer(44 + total * 2), v = new DataView(buf);
   const str = (o, s) => { for (let k = 0; k < s.length; k++) v.setUint8(o + k, s.charCodeAt(k)); };
   str(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
@@ -2790,10 +2812,10 @@ async function chapterAudio(book, ch, onProgress) {
   v.setUint32(28, BOOK_RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, total * 2, true);
   const marks = [];
   let pos = 0;
-  pcm.forEach((bufs, i) => {
+  order.forEach(({ i, gap }) => {
     const t0 = pos / BOOK_RATE;
-    bufs.forEach(b => { for (let k = 0; k < b.length; k++) v.setInt16(44 + (pos++) * 2, Math.max(-1, Math.min(1, b[k])) * 32767, true); });
-    pos += gap; // Stille ist schon 0
+    pcm[i].forEach(b => { for (let k = 0; k < b.length; k++) v.setInt16(44 + (pos++) * 2, Math.max(-1, Math.min(1, b[k])) * 32767, true); });
+    pos += Math.round(gap * BOOK_RATE); // Stille ist schon 0
     marks.push({ i, t0, t1: pos / BOOK_RATE });
   });
   if (bookPack) URL.revokeObjectURL(bookPack.url);
@@ -2816,14 +2838,14 @@ function storyRun(book) { return settings.storyRun || (book && book.loop ? 'loop
 function storyRunOpts(v) { const n = Number(v.slice(1)); return v[0] === 'x' ? { reps: n } : v[0] === 'm' ? { mins: n } : {}; }
 // Dauer eines Durchgangs in Sekunden: genau aus dem Ton, sonst geschätzt (≈ 14 Zeichen pro Sekunde + Pausen)
 function chapterSecs(ch) {
-  const r = settings.rate || 1;
-  if (bookPack && bookPack.chKey === ch) return bookPack.dur / r;
-  return (ch.sentences.reduce((x, s) => x + s.t.length, 0) / 14 + ch.sentences.length * BOOK_GAP) / r;
+  const r = storyTempo()[2], order = playOrder(ch);
+  if (bookPack && bookPack.chKey === ch && bookPack.key.endsWith('|' + JSON.stringify(order))) return bookPack.dur / r;
+  return order.reduce((x, o) => x + ch.sentences[o.i].t.length / 14 + o.gap, 0) / r;
 }
 function minsText(sec) { const m = sec / 60; return m < 1 ? 'unter 1 Min.' : `ca. ${Math.round(m)} Min.`; }
 function storyRunText(ch, v) {
   const one = chapterSecs(ch), o = storyRunOpts(v);
-  const est = bookPack && bookPack.chKey === ch ? '' : ' (geschätzt)';
+  const est = bookPack && bookPack.chKey === ch && bookPack.key.endsWith('|' + JSON.stringify(playOrder(ch))) ? '' : ' (geschätzt)';
   if (o.reps) return `⏱ Kapitel ${minsText(one)}${est}${o.reps > 1 ? ` · ${o.reps}× ≈ ${minsText(one * o.reps).replace('ca. ', '')}` : ''}`;
   if (o.mins) { const end = new Date(Date.now() + o.mins * 60000); return `⏱ Kapitel ${minsText(one)}${est} · ${o.mins} Min. ≈ ${Math.max(1, Math.round(o.mins * 60 / one))}× · Ende ca. ${end.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`; }
   return `⏱ Kapitel ${minsText(one)}${est} · läuft bis Stopp`;
@@ -2837,10 +2859,10 @@ function playChapterAudio(book, ch, pack, onMark, run = {}) {
     a.src = pack.url;
     a.loop = run.reps !== 1;
     a.volume = 1;
-    a.playbackRate = settings.rate || 1;
+    a.playbackRate = storyTempo()[2];
     const until = run.mins ? Date.now() + run.mins * 60000 : 0, FADE = 20000;
     let cur = -1, last = 0, rounds = 0;
-    const at = () => { const t = a.currentTime; const m = pack.marks.find(x => t < x.t1) || pack.marks[pack.marks.length - 1]; return m ? m.i : 0; };
+    const at = () => { const t = a.currentTime, k = pack.marks.findIndex(x => t < x.t1); return k < 0 ? pack.marks.length - 1 : k; }; // Platz in der Reihenfolge
     a.ontimeupdate = () => {
       const t = a.currentTime;
       if (t < last - 1 && !a.seeking && cur === pack.marks.length - 1) { rounds++; if (run.reps && rounds >= run.reps) return bookStop(); } // von vorn = ein Durchgang fertig
@@ -2851,7 +2873,7 @@ function playChapterAudio(book, ch, pack, onMark, run = {}) {
         if (left < FADE) a.volume = Math.max(0.2, left / FADE); // zum Einschlafen leiser werden
         if (left <= 0 && (i !== cur || left < -20000)) return bookStop(); // am Satzende aufhören
       }
-      if (i !== cur) { cur = i; onMark(i); }
+      if (i !== cur) { cur = i; onMark(pack.marks[i].i); }
     };
     a.onended = () => { if (!a.loop) bookStop(); };
     a.onerror = () => bookStop();
@@ -2924,6 +2946,10 @@ function readChapter(root, book, ch) {
     <div class="row" style="margin-bottom:8px">
       <button class="btn grow" id="rd-play">▶ Vorlesen</button>
       <select id="rd-run" style="width:auto;padding:4px 6px" aria-label="Wie lange vorlesen">${STORY_RUNS.map(([v, l]) => `<option value="${v}" ${v === storyRun(book) ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    </div>
+    <div class="row" style="margin-bottom:6px;gap:6px;flex-wrap:wrap">
+      <select id="rd-tempo" style="width:auto;padding:4px 6px" aria-label="Tempo">${STORY_TEMPOS.map(([v, l]) => `<option value="${v}" ${v === storyTempo()[0] ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select id="rd-chunk" style="width:auto;padding:4px 6px" aria-label="Stücke">${STORY_CHUNKS.map(([v, l]) => `<option value="${v}" ${v === (settings.storyChunk || 0) ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </div>
     <p class="small" id="rd-dur" style="margin:0 0 6px">${storyRunText(ch, storyRun(book))}</p>
     <p class="muted small" style="margin:0 0 8px">${gttsOn() ? '🔊 Erzähler + eigene Stimme pro Person (Google). 🎧 Läuft auch bei gesperrtem Handy weiter (Pause/Weiter auf dem Sperrbildschirm).' : '🗣 Erzähler + Personen mit Handy-Stimmen (kostenlos). Die Handy-Stimme stoppt, wenn du den Bildschirm sperrst. Mit <a href="#talk/setup">Google-Stimmen</a> klingt es natürlicher und läuft in der Hosentasche weiter.'}</p>
@@ -3009,6 +3035,9 @@ function readChapter(root, book, ch) {
   const btn = $('#rd-play', root);
   const durShow = () => { $('#rd-dur', root).textContent = storyRunText(ch, storyRun(book)); };
   $('#rd-run', root).onchange = e => { settings.storyRun = e.target.value; saveSettings(); durShow(); };
+  // Tempo sofort auch beim laufenden Vorlesen; Stücke gelten ab dem nächsten Start
+  $('#rd-tempo', root).onchange = e => { settings.storyTempo = e.target.value; saveSettings(); durShow(); if (bookAudio && bookEnd) bookAudio.playbackRate = storyTempo()[2]; };
+  $('#rd-chunk', root).onchange = e => { settings.storyChunk = Number(e.target.value); saveSettings(); durShow(); if (readToken) toast('Gilt ab dem nächsten ▶ Vorlesen.'); };
   btn.onclick = async () => {
     const wasAll = readToken && readToken.sent === undefined;
     stopRead();
@@ -3048,13 +3077,15 @@ function readChapter(root, book, ch) {
     let rounds = 0;
     const more = () => !token.stop && (run.reps ? rounds < run.reps : !until || Date.now() < until);
     do {
-      for (let i = 0; i < ch.sentences.length && !token.stop && (!until || Date.now() < until); i++) {
-        $$('.rs', root).forEach(x => x.classList.toggle('now', Number(x.dataset.s) === i));
-        const el = $(`.rs[data-s="${i}"]`, root);
-        if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        await readSentence(book, ch.sentences[i], token, ch.sentences[i + 1]);
-        if (!token.stop) await wait(400);
+      const order = playOrder(ch), rate0 = settings.rate;
+      settings.rate = storyTempo()[2]; // Tempo der Geschichte auch für Satz-für-Satz
+      for (let k = 0; k < order.length && !token.stop && (!until || Date.now() < until); k++) {
+        const { i, gap } = order[k];
+        mark(i);
+        await readSentence(book, ch.sentences[i], token, ch.sentences[(order[k + 1] || {}).i]);
+        if (!token.stop) await wait(gap * 1000 / settings.rate);
       }
+      settings.rate = rate0;
       rounds++;
       if (more()) await wait(2500);
     } while (more());

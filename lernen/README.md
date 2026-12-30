@@ -26,6 +26,9 @@ Inseln erscheinen als Kacheln mit Bild und Fortschritt („x von y sitzen“). P
 ## Tagesauftrag
 Auf der Startseite jeden Tag ein kleiner Auftrag für draußen, je nach Lernstand: 🔎 Wörter-Jagd (Dinge mit Bild im Alltag entdecken und laut sagen), 📍 Ort-Auftrag („Ich bin hier“ an einem deiner Orte), 🗣️ Selbstgespräch (z. B. beim Kochen, mit 3 Sätzen, die schon sitzen), 📷 Foto-Jagd (klemmende Wörter fotografieren). „🔄 Anderer Auftrag“ wechselt, „✅ Geschafft“ gibt 5 Punkte; Ort- und Foto-Auftrag erledigen sich von selbst. Zählt im Wochenrückblick.
 
+## ⛰ Wörter-Berg
+Sind sehr viele Wörter fällig, steht unter Wörter → Abfragen „… Wörter fällig – die wichtigsten aussuchen“. Die App schlägt vor, was wichtig ist (Grundwortschatz und Wörter aus deinen Sätzen). Antippen schiebt ein Wort um. Der Rest ruht, der Lernstand bleibt. Sind die wichtigen fast geschafft, wachen jeden Tag 15 ruhende auf.
+
 ## 🍬 Häppchen
 Oben auf der Startseite: eine kleine Geschichte in Häppchen à 4 Zeilen, nur mit Ton. Nachsprechen, mit deutschem Hinweis selbst sagen, alle vier erzählen, dann einen Satz auf dein Leben umbauen. Am Ende nur: „Konntest du die vier sagen?“ Ja → ✅, nächstes Mal das nächste Häppchen. Nein → nochmal. Die schwierigen Wörter aus dem Häppchen ruhen als Einzelkarte, bis es sitzt.
 

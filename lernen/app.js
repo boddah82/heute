@@ -87,7 +87,7 @@ function starterIslands(lang) {
 }
 function stateKey(lang) { return 'sl.data.' + lang; }
 function emptyState() {
-  return { words: [], islands: [], srs: {}, notes: {}, noteTs: {}, overrides: {}, log: {}, deleted: {}, builderVerbs: [], resetAt: 0, level: null, talkAdjust: 0, texts: [], grammar: {}, weekTests: {}, books: [], examples: {} };
+  return { words: [], islands: [], srs: {}, notes: {}, noteTs: {}, overrides: {}, log: {}, deleted: {}, builderVerbs: [], resetAt: 0, level: null, talkAdjust: 0, texts: [], grammar: {}, weekTests: {}, books: [], examples: {}, rest: {} };
 }
 function loadState(lang) {
   let s = load(stateKey(lang), null);
@@ -1626,6 +1626,7 @@ function progressCard() {
 }
 
 views.home = function (root) {
+  bergWake();
   const l = dayLog();
   const total = minutesToday();
   const learnedWords = Object.keys(state.srs).filter(isWordId).length;
@@ -1739,6 +1740,7 @@ views.method = function (root) {
 let vocabExtra = false; // „Freiwillig noch ein Häppchen“ über die Tagesportion hinaus
 views.vocab = function (root, arg) {
   const mode = arg || 'new';
+  bergWake();
   root.innerHTML = `
     <h1>🧠 Wörter</h1>
     ${voiceNotice()}
@@ -1748,6 +1750,7 @@ views.vocab = function (root, arg) {
       <button data-m="hear" class="${mode === 'hear' ? 'on' : ''}">Verstehen (${hearQueue().length})</button>
       <button data-m="own" class="${mode === 'own' ? 'on' : ''}">Eigene</button>
     </div>
+    ${mode === 'recall' ? bergNotice() : ''}
     <div id="pane"></div>`;
   $$('.seg button', root).forEach(b => { b.onclick = () => { location.hash = '#vocab/' + b.dataset.m; }; });
   const pane = $('#pane', root);
@@ -4510,6 +4513,71 @@ views.drive = function (root) {
 // weder lesen noch vorlesen lassen. Darum nur über Ton, wie der Auto-Modus: das Kapitel in kleinen Stücken (≤ 3 Sätze).
 // Pro Stück: ① Deutsch → Lernsprache → Piep → nachsprechen, ② nur Deutsch → Piep → selbst sagen → Musterlösung,
 // ③ das Stück frei erzählen → Musterlösung, ab Stück 2 ④ alles von Anfang an erzählen. So wächst die Geschichte Satz für Satz.
+// ---------- ⛰ Wörter-Berg sortieren (30.12.2026) ----------
+// Ricky hatte 645 von 752 Wortkarten fällig (seit Wochen) → jede Runde nur Altes. Die App schlägt die wichtigen vor
+// (Grundwortschatz = erster Teil der Startliste in data/<lang>.js, dazu Wörter aus Sätzen, die gerade geübt werden),
+// der Rest ruht (state.rest[id] = { on: 1, ts }); Lernstand bleibt. Ist kaum noch Wichtiges fällig, weckt die App
+// jeden Tag BERG_WAKE ruhende auf, häufigste zuerst (bergWake, Merker log.bergWake).
+const BERG_MIN = 60, BERG_WAKE = 15, BERG_LOW = 20;
+function wordRank(id) {
+  const list = starterWords(settings.lang);
+  const i = list.findIndex(w => w.id === id);
+  return i < 0 ? 1e6 : i;
+}
+function coreWordCount() { return parseLines(window.STARTER[settings.lang].words).length; }
+function bergSuggest(ids) {
+  const core = coreWordCount(), prio = wordPriorities();
+  return new Set(ids.filter(id => wordRank(id) < core || prio.has(id)));
+}
+function restCount() { return Object.values(state.rest || {}).filter(v => v && v.on).length; }
+function bergNotice() {
+  const n = dueIds(isWordId).length, r = restCount();
+  if (n < BERG_MIN && !r) return '';
+  return `<a class="card step" id="berg-go" href="#berg"><div class="num">⛰</div><div class="grow"><b>${n >= BERG_MIN ? `${n} Wörter fällig – die wichtigsten aussuchen` : 'Wörter-Berg'}</b><div class="meta">${r ? `💤 ${r} Wörter ruhen gerade · ` : ''}der Rest ruht, nichts geht verloren</div></div><div>›</div></a>`;
+}
+function bergWake() {
+  const r = restCount(), l = dayLog();
+  if (!r || l.bergWake || dueIds(isWordId).length >= BERG_LOW) return;
+  const t = Date.now();
+  Object.keys(state.rest).filter(id => state.rest[id].on).sort((a, b) => wordRank(a) - wordRank(b)).slice(0, BERG_WAKE)
+    .forEach(id => { state.rest[id] = { on: 0, ts: t }; });
+  l.bergWake = 1;
+  persist();
+}
+views.berg = function (root) {
+  if (!state.rest) state.rest = {};
+  const t = today(), pause = restingIds();
+  // alle fälligen Wörter (auch schon ruhende), ohne die Häppchen-Pause
+  const ids = Object.keys(state.srs).filter(id => isWordId(id) && state.srs[id].due <= t && wordById(id) && !(pause.has(id) && !(state.rest[id] && state.rest[id].on)))
+    .sort((a, b) => wordRank(a) - wordRank(b));
+  const anyChoice = ids.some(id => state.rest[id]);
+  const keep = anyChoice ? new Set(ids.filter(id => !(state.rest[id] && state.rest[id].on))) : bergSuggest(ids);
+  const chip = id => { const w = wordById(id); return `<button class="chip${keep.has(id) ? ' on' : ''}" data-w="${esc(id)}" title="${esc(w.d)}">${esc(w.t)}</button>`; };
+  const draw = () => {
+    const k = ids.filter(id => keep.has(id)), z = ids.filter(id => !keep.has(id));
+    root.innerHTML = `<div class="row between small"><a href="#vocab/recall">‹ Wörter</a></div>
+      <h1>⛰ Wörter-Berg</h1>
+      <p class="small">${ids.length} Wörter sind fällig. Die App schlägt die wichtigsten vor: Grundwortschatz und Wörter aus deinen Sätzen. Antippen schiebt ein Wort auf die andere Seite. Der Rest ruht – der Lernstand bleibt, nichts geht verloren. Sind die wichtigen fast geschafft, weckt die App jeden Tag ${BERG_WAKE} ruhende auf, häufigste zuerst.</p>
+      <button class="btn primary" id="berg-save-top" style="display:block;width:100%;margin-bottom:10px">✓ So übernehmen (${k.length} wichtig, ${z.length} ruhen)</button>
+      <div class="card"><b>✓ Wichtig – kommt dran (${k.length})</b><div class="chips" id="berg-keep" style="margin-top:6px">${k.map(chip).join('') || '<span class="muted small">keine</span>'}</div></div>
+      <div class="card"><b>💤 Ruht erstmal (${z.length})</b><div class="chips" id="berg-rest" style="margin-top:6px">${z.map(chip).join('') || '<span class="muted small">keine</span>'}</div></div>
+      <button class="btn primary big" id="berg-save" style="display:block;width:100%">✓ So übernehmen</button>
+      ${restCount() ? `<button class="btn small" id="berg-wake" style="margin-top:10px">Alle ${restCount()} ruhenden Wörter aufwecken</button>` : ''}`;
+    $$('[data-w]', root).forEach(b => { b.onclick = () => { const id = b.dataset.w; if (keep.has(id)) keep.delete(id); else keep.add(id); draw(); }; });
+    $('#berg-save-top', root).onclick = () => $('#berg-save', root).click();
+    $('#berg-save', root).onclick = () => {
+      const now = Date.now();
+      ids.forEach(id => { const on = keep.has(id) ? 0 : 1; if (on || state.rest[id]) state.rest[id] = { on, ts: now }; });
+      persist();
+      toast(`✓ ${ids.length - keep.size} Wörter ruhen, ${keep.size} kommen dran`);
+      location.hash = '#vocab/recall';
+    };
+    const wk = $('#berg-wake', root);
+    if (wk) wk.onclick = () => { const now = Date.now(); Object.keys(state.rest).forEach(id => { state.rest[id] = { on: 0, ts: now }; }); persist(); toast('Alle Wörter sind wieder wach'); views.berg(root); };
+  };
+  draw();
+};
+
 // ---------- 🍬 Häppchen (30.12.2026) ----------
 // Rückmeldung Ricky: Kapitel mit 40–50 Sätzen am Stück → nur die Anfangssätze sitzen, der Rest bleibt auf der Strecke.
 // Darum Reihen aus Häppchen à 4 Zeilen (data/haeppchen.js). Ein Häppchen ist für sich fertig („diese 4 kann ich“),
@@ -8334,6 +8402,7 @@ function mergeState(a, b) {
     books: mergeList(a.books || [], b.books || []),
     weekTests: byTs(a.weekTests, b.weekTests),
     examples: byTs(a.examples, b.examples),
+    rest: byTs(a.rest, b.rest),
   };
 }
 

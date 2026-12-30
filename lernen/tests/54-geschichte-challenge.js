@@ -6,6 +6,8 @@ const URL = 'http://localhost:8765/';
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  // Häppchen-Karte (seit 30.12.2026 oben auf der Startseite) hier ausblenden: Test prüft den Geschichten-Wegweiser
+  await ctx.route('**/data/haeppchen.js', r => r.fulfill({ body: '', contentType: 'text/javascript' }));
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   const prompts = [];

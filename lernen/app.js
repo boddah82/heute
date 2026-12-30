@@ -277,8 +277,9 @@ function allSentences() {
 function isWordId(id) { return id.startsWith('w:') || id.startsWith('u:'); }
 function dueIds(filter) {
   const t = today();
+  const rest = restingIds();
   return Object.keys(state.srs)
-    .filter(id => filter(id) && state.srs[id].due <= t)
+    .filter(id => filter(id) && state.srs[id].due <= t && !rest.has(id.replace(/^r:/, '')))
     .sort((a, b) => state.srs[a].due - state.srs[b].due);
 }
 
@@ -1168,7 +1169,9 @@ function storyState(b) {
 }
 function activeBook() {
   // Zuletzt geöffnete Geschichte (pro Gerät), sonst die zuletzt geänderte
-  return books().find(x => x.id === load('sl.readcur', '') && x.chapters.length) || books().slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0] || null;
+  // Häppchen-Reihen (book.bites) sind keine Geschichte im Wegweiser, sie haben ihre eigene Karte (bitesCard)
+  const list = books().filter(x => !x.bites);
+  return list.find(x => x.id === load('sl.readcur', '') && x.chapters.length) || list.slice().sort((x, y) => (y.ts || 0) - (x.ts || 0))[0] || null;
 }
 function learningPath() {
   const learnedWords = Object.keys(state.srs).filter(isWordId).length;
@@ -1642,7 +1645,13 @@ views.home = function (root) {
     <h1>${LANGS[settings.lang].flag} Heute</h1>
     ${voiceNotice()}
     ${keyNotice()}
-    ${path ? pathCard(path) : ''}
+    ${(() => {
+      // 30.12.2026: Häppchen zuerst (Ricky: große Kapitel bleiben auf der Strecke); die Geschichte bleibt mit einem Tipp erreichbar
+      const bc = bitesCard();
+      if (!bc) return path ? pathCard(path) : '';
+      const st = path && path.story;
+      return bc + (path ? `<a class="card step" id="path-mini" href="${st && st.cur ? `#read/${st.book.id}~${st.cur.n}` : path.next ? path.next.href : '#read'}"><div class="num">🏁</div><div class="grow"><b>${esc(st ? st.book.title || 'Deine Geschichte' : 'Geschichte')}</b><div class="meta">${st ? `Kapitel ${st.n} von ${st.goal}` : 'große Geschichte, wenn du magst'}</div></div><div>›</div></a>` : '');
+    })()}
     ${progressHomeCard()}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
@@ -2353,7 +2362,7 @@ function books() {
     const ok = (b.chapters || []).filter(c => c.sentences && c.sentences.length);
     if (ok.length !== (b.chapters || []).length) { b.chapters = ok.map((c, i) => Object.assign(c, { n: i + 1 })); b.ts = Date.now(); persist(); }
     // Challenge (24.12.2026): festes Ende. Alte Geschichten: mindestens 5 Kapitel, sonst das nächste wird das Finale
-    if (!b.goal && !b.video) { b.goal = Math.max(STORY_GOAL, b.chapters.length + 1); persist(); }
+    if (!b.goal && !b.video && !b.bites) { b.goal = Math.max(STORY_GOAL, b.chapters.length + 1); persist(); }
   });
   return state.books;
 }
@@ -2426,6 +2435,7 @@ views.read = function (root, arg) {
     else nextChapter(root, book);
     return;
   }
+  if (book && book.bites) { bitesSync(book); chainView(root, book, book.chapters[0]); return; }
   if (book && n) { const ch = book.chapters[Number(n) - 1]; if (ch) { if (mode === 'cards' || mode === 'sents') textRound(root, chapterSrc(book, ch), mode === 'sents'); else if (mode === 'chain') chainView(root, book, ch); else if (mode === 'probe') probeView(root, book, ch); else if (mode === 'retell' || mode === 'flow' || mode === 'again') { if (mode !== 'retell') { retellStep = mode === 'flow' ? { id: retellKey(book, ch), step: '432', round: 0, words: [] } : { id: retellKey(book, ch), step: 'say' }; history.replaceState(null, '', `#read/${book.id}~${ch.n}~retell`); } retellView(root, book, ch); } else (!mode && probeNeeded(ch) === 'pre' ? probeIntro : readChapter)(root, book, ch); return; } }
   if (book) { readBook(root, book); return; }
   const themes = readThemes();
@@ -2434,7 +2444,7 @@ views.read = function (root, arg) {
   const nCheck = talkCfg.key ? storyCards().length : 0;
   root.innerHTML = `<h1>📖 Lesen</h1>
     <p class="muted small">Geschichten in Kapiteln, passend zu deinem Wortschatz (Stufe ${talkStage().id}). Einfach lesen – unbekanntes Wort antippen, dann siehst du die Bedeutung. Nachgeschlagene Wörter kommen im nächsten Kapitel wieder vor.</p>
-    ${books().slice().reverse().map(b => `<a class="card step" href="#read/${b.id}"><div class="num">📖</div>
+    ${books().filter(b => !b.bites).reverse().map(b => `<a class="card step" href="#read/${b.id}"><div class="num">📖</div>
       <div class="grow"><b>${esc(b.title || 'Geschichte')}</b><div class="meta">${esc(b.themeLabel)} · ${(() => { const st = storyState(b); return st.finished ? '🏆 geschafft' : `Kapitel ${st.n} von ${st.goal} · ${st.pct} %`; })()}</div></div><div>›</div></a>`).join('')}
     ${talkCfg.key && nCheck ? `<div class="card" id="rd-check"><b>🔍 Karten aus Geschichten prüfen</b>
       <p class="muted small">Manche Wortkarten aus Geschichten sind ungenau übersetzt (z. B. „sai“ = „weiß“ statt „du weißt“). Claude Haiku prüft deine ${nCheck} Karten mit ihrem Satz und korrigiert nur, was falsch ist. Dein Lernstand bleibt. Geschätzt unter 1 Cent.${load('sl.cardcheck.' + settings.lang, null) ? ` Zuletzt geprüft: ${new Date(load('sl.cardcheck.' + settings.lang, null).ts).toLocaleDateString('de-DE')}.` : ''}</p>
@@ -4500,6 +4510,109 @@ views.drive = function (root) {
 // weder lesen noch vorlesen lassen. Darum nur über Ton, wie der Auto-Modus: das Kapitel in kleinen Stücken (≤ 3 Sätze).
 // Pro Stück: ① Deutsch → Lernsprache → Piep → nachsprechen, ② nur Deutsch → Piep → selbst sagen → Musterlösung,
 // ③ das Stück frei erzählen → Musterlösung, ab Stück 2 ④ alles von Anfang an erzählen. So wächst die Geschichte Satz für Satz.
+// ---------- 🍬 Häppchen (30.12.2026) ----------
+// Rückmeldung Ricky: Kapitel mit 40–50 Sätzen am Stück → nur die Anfangssätze sitzen, der Rest bleibt auf der Strecke.
+// Darum Reihen aus Häppchen à 4 Zeilen (data/haeppchen.js). Ein Häppchen ist für sich fertig („diese 4 kann ich“),
+// danach geht es beim nächsten weiter – kein „alles von Anfang an“, aufgewärmt wird nur mit dem letzten Häppchen.
+// Läuft in 🎧 Mitsprechen (chainView) als Buch mit book.bites und einem Kapitel; ch.chunks = Häppchen,
+// Fortschritt ch.chain.k (nächstes Häppchen) und ch.chain.ok { Häppchen-Nr: Zeitpunkt }.
+// Statt 4 Bewertungsknöpfen pro Satz am Ende nur: „Konntest du die vier sagen?“ Ja → geschafft, Nein → nochmal.
+// Die Wortkarten der Dauerbrenner im Häppchen (pause) ruhen, bis es geschafft ist, dann kommen sie in 3 Tagen wieder.
+const BITES = typeof HAEPPCHEN !== 'undefined' ? HAEPPCHEN : [];
+const BITE_TRIES = 2; // so oft dasselbe Häppchen in einer Runde, wenn es noch nicht sitzt
+function bitesSeries() { return BITES.filter(x => x.lang === settings.lang); }
+function bitesBook(sid) { return books().find(b => b.bites === sid); }
+function bitesOk(ch) { return (ch && ch.chain && ch.chain.ok) || {}; }
+// Text immer frisch aus data/haeppchen.js (Korrekturen kommen so auch in schon angelegten Reihen an), Fortschritt bleibt
+function bitesSync(book) {
+  const ser = BITES.find(x => x.id === book.bites);
+  const ch = book.chapters[0];
+  if (!ser || !ch) return;
+  const sentences = [], chunks = [];
+  ser.bites.forEach(bt => {
+    chunks.push(bt.lines.map((ln, j) => { sentences.push({ t: ln[0], de: ln[1], sp: ln[2] || '', para: j === 0 }); return sentences.length - 1; }));
+  });
+  Object.assign(ch, { title: ser.title, sentences, chunks, bites: ser.bites.map(bt => ({ title: bt.title, brick: bt.brick, pause: bt.pause || [] })) });
+  book.cast = ser.cast || [];
+}
+function bitesStart(ser) {
+  let book = bitesBook(ser.id);
+  if (!book) {
+    book = { id: 'h' + uid(), ts: Date.now(), bites: ser.id, title: ser.title, theme: 'bites', themeLabel: '🍬 Häppchen', len: 0, chapters: [{ n: 1, title: ser.title, sentences: [], ts: Date.now(), voiced: true, chain: { k: 0, ok: {} } }] };
+    books().push(book);
+  }
+  bitesSync(book);
+  persist();
+  return book;
+}
+// Erste Reihe, die noch nicht ganz geschafft ist (auch wenn noch nicht begonnen)
+function bitesActive() {
+  return bitesSeries().find(ser => { const b = bitesBook(ser.id); return !b || Object.keys(bitesOk(b.chapters[0])).length < ser.bites.length; }) || null;
+}
+// Wortkarten, die gerade ruhen: Dauerbrenner aus begonnenen, noch nicht geschafften Häppchen + aussortierte (state.rest)
+function restingIds() {
+  const out = new Set();
+  books().forEach(b => {
+    if (!b.bites) return;
+    const ser = BITES.find(x => x.id === b.bites);
+    const ok = bitesOk(b.chapters[0]);
+    if (ser) ser.bites.forEach((bt, i) => { if (!ok[i]) (bt.pause || []).forEach(w => out.add('w:' + w)); });
+  });
+  Object.entries(state.rest || {}).forEach(([id, v]) => { if (v && v.on) out.add(id); });
+  return out;
+}
+function bitesDone(book, ch, k) {
+  ch.chain = Object.assign({}, ch.chain);
+  ch.chain.ok = Object.assign({}, ch.chain.ok, { [k]: Date.now() });
+  const t = today();
+  ((ch.bites || [])[k] || { pause: [] }).pause.forEach(w => {
+    const c = state.srs['w:' + w];
+    if (c && c.due < t + 3) { c.due = t + 3; c.ts = Date.now(); }
+  });
+  book.ts = Date.now();
+}
+function bitesDots(ch, n, cur) {
+  const ok = bitesOk(ch);
+  return Array.from({ length: n }, (_, i) => `<button class="chip${i === cur ? ' on' : ''}" data-bite="${i}" style="min-width:34px;justify-content:center">${ok[i] ? '✅' : i + 1}</button>`).join('');
+}
+function bitesCard() {
+  const ser = bitesActive();
+  if (!ser) return '';
+  const b = bitesBook(ser.id), ch = b && b.chapters[0];
+  const n = ser.bites.length, done = Object.keys(bitesOk(ch)).length;
+  const k = ch && ch.chain && ch.chain.k < n ? ch.chain.k : 0;
+  const bt = ser.bites[k];
+  return `<div class="card plan" id="bites">
+    <div class="row between"><b>🍬 ${esc(ser.title)}</b><span class="small"><b>${done} von ${n} geschafft</b></span></div>
+    <p class="muted small" style="margin:2px 0 6px">${esc(ser.about)}</p>
+    <div class="chips" style="margin:6px 0">${bitesDots(ch, n, k)}</div>
+    <p class="small" style="margin:4px 0">Häppchen ${k + 1}: <b>${esc(bt.title)}</b> · „${esc(bt.lines[0][0])} …“</p>
+    <a class="btn primary big" id="bites-go" href="#bites/${ser.id}" style="display:block;margin-top:8px;text-align:center">▶ Häppchen ${k + 1} (nur Ton, ca. 5 Min.)</a>
+    <p class="muted small" style="margin:8px 0 0">4 Zeilen: nachsprechen, selbst sagen, einen Satz auf dein Leben umbauen. Am Ende nur eine Frage: Sitzt es? Dann kommt das nächste Häppchen.</p>
+  </div>`;
+}
+views.bites = function (root, arg) {
+  const ser = BITES.find(x => x.id === arg) || bitesActive() || bitesSeries()[0];
+  if (!ser) { location.hash = '#'; return; }
+  const book = bitesStart(ser);
+  history.replaceState(null, '', `#read/${book.id}~1~chain`);
+  chainView(root, book, book.chapters[0]);
+};
+// Häppchen-Wahl über die Punkte (Startseite und Mitsprechen)
+document.addEventListener('click', e => {
+  const btn = e.target.closest && e.target.closest('[data-bite]');
+  if (!btn || driveRun) return;
+  const ser = bitesActive() || bitesSeries()[0];
+  const card = btn.closest('#bites, #ch-bites');
+  if (!ser || !card) return;
+  const book = bitesStart(card.dataset.ser ? BITES.find(x => x.id === card.dataset.ser) || ser : ser);
+  const ch = book.chapters[0];
+  ch.chain = Object.assign({}, ch.chain, { k: Number(btn.dataset.bite) });
+  persist();
+  location.hash = `#read/${book.id}~1~chain`;
+  if (card.id === 'ch-bites') route();
+});
+
 // Fortschritt am Kapitel (ch.chain.k = nächstes Stück): beim nächsten Mal geht es dort weiter, vorher einmal das Bisherige
 // anhören und von vorn erzählen (nach Pausen ist sonst „alles weg“). Mikrofon nur fürs Tempo und „Pause“/„Stopp“,
 // nichts wird bewertet. Ganz geschafft = Schritt „Nacherzählen“ erledigt. Kostenlos (Google-Stimme nur, wenn eingerichtet).
@@ -4507,6 +4620,7 @@ const CHAIN_SIZE = 3, CHAIN_WORDS = 24;
 const CHAIN_HINT_MS = 5000; // nur deutscher Hinweis: etwas mehr Zeit als beim Nachsprechen (3 s)
 const CHAIN_FREE_MS = 6000, CHAIN_FREE_SETTLE = 3000; // freies Erzählen: Zeit bis zum Anfangen, Denkpause
 function chainChunks(ch) {
+  if (ch.chunks) return ch.chunks; // Häppchen: feste Stücke à 4 Zeilen
   const out = [];
   let cur = [], w = 0;
   ch.sentences.forEach((s, i) => {
@@ -4541,27 +4655,33 @@ function chainView(root, book, ch) {
   const key = retellKey(book, ch);
   const justDone = chainDone === key;
   chainDone = null;
-  root.innerHTML = `<div class="row between small"><a href="#read/${book.id}~${ch.n}">‹ ${esc(ch.title)}</a><a href="#coach">🧭 Was jetzt?</a></div>
-    <h1>🎧 Mitsprechen</h1>
+  const bites = !!book.bites;
+  const okN = Object.keys(bitesOk(ch)).length;
+  root.innerHTML = `<div class="row between small"><a href="${bites ? '#' : `#read/${book.id}~${ch.n}`}">‹ ${bites ? 'Start' : esc(ch.title)}</a><a href="#coach">🧭 Was jetzt?</a></div>
+    <h1>${bites ? `🍬 ${esc(ch.title)}` : '🎧 Mitsprechen'}</h1>
+    ${bites ? `<p class="muted small" style="margin:0">${okN} von ${chunks.length} Häppchen geschafft · antippen zum Wählen</p><div class="chips" id="ch-bites" data-ser="${esc(book.bites)}" style="margin:6px 0">${bitesDots(ch, chunks.length, k0)}</div>` : ''}
     ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung. Es geht trotzdem: nach dem Piep hast du eine feste Zeit. Am besten Chrome verwenden.</div>' : ''}
-    ${justDone ? `<div class="card" id="ch-done" style="text-align:center"><div style="font-size:36px">🎉</div><b>Ganzes Kapitel erzählt!</b><p class="small" style="margin:4px 0 0">Stück für Stück, ohne Hinsehen. Schritt „Nacherzählen“ ist erledigt.</p>${pathNextLink(book, ch)}</div>` : ''}
+    ${justDone && bites ? `<div class="card" id="ch-done" style="text-align:center"><div style="font-size:36px">🏆</div><b>Alle ${chunks.length} Häppchen geschafft!</b><p class="small" style="margin:4px 0 0">Die ganze Geschichte, Stück für Stück. Neue Häppchen kommen als nächste Reihe.</p></div>` : ''}
+    ${justDone && !bites ? `<div class="card" id="ch-done" style="text-align:center"><div style="font-size:36px">🎉</div><b>Ganzes Kapitel erzählt!</b><p class="small" style="margin:4px 0 0">Stück für Stück, ohne Hinsehen. Schritt „Nacherzählen“ ist erledigt.</p>${pathNextLink(book, ch)}</div>` : ''}
     <div class="drive">
-      <div class="row between muted small" id="ch-stats"><span>${esc(ch.title)}</span><span>Stück ${k0 + 1} von ${chunks.length}</span></div>
+      <div class="row between muted small" id="ch-stats"><span>${esc(bites ? (ch.bites[k0] || {}).title || '' : ch.title)}</span><span>${bites ? 'Häppchen' : 'Stück'} ${k0 + 1} von ${chunks.length}</span></div>
       <div class="drive-main">
-        <div id="ch-phase" class="drive-phase">${k0 ? `Weiter bei Stück ${k0 + 1} von ${chunks.length}` : chainPieces(chunks.length)}</div>
+        <div id="ch-phase" class="drive-phase">${bites ? `Häppchen ${k0 + 1}: ${esc((ch.bites[k0] || {}).title || '')}` : k0 ? `Weiter bei Stück ${k0 + 1} von ${chunks.length}` : chainPieces(chunks.length)}</div>
         <div id="ch-text" class="drive-text"></div>
         <div id="ch-de" class="muted"></div>
         <div id="dv-heard" class="muted small"></div>
         <div id="dv-err" class="notice warn" role="alert" hidden></div>
-        <p class="muted small" id="ch-help">Nur mit Ton, ohne Hinsehen – zum Beispiel beim Spazierengehen. Die Geschichte wächst Stück für Stück: erst nachsprechen, dann mit deutschem Hinweis selbst sagen, dann frei erzählen. Nach dem Piep bist du dran, nichts wird bewertet. „Pause“ und „Stopp“ gehen per Sprache. Hörst du mittendrin auf, geht es nächstes Mal hier weiter.</p>
+        <p class="muted small" id="ch-help">${bites ? 'Nur mit Ton, ohne Hinsehen. 4 Zeilen: ① nachsprechen ② mit deutschem Hinweis selbst sagen ③ alle vier erzählen ④ einen Satz auf dein Leben umbauen. Nach dem Piep bist du dran, nichts wird bewertet. Am Ende nur: „Konntest du die vier sagen?“ – Ja oder Nein. „Pause“ und „Stopp“ gehen per Sprache.</p><p class="muted small" hidden>' : ''}Nur mit Ton, ohne Hinsehen – zum Beispiel beim Spazierengehen. Die Geschichte wächst Stück für Stück: erst nachsprechen, dann mit deutschem Hinweis selbst sagen, dann frei erzählen. Nach dem Piep bist du dran, nichts wird bewertet. „Pause“ und „Stopp“ gehen per Sprache. Hörst du mittendrin auf, geht es nächstes Mal hier weiter.</p>
       </div>
       <div class="row">
-        <button class="btn primary drive-btn grow" id="ch-start">▶ ${k0 ? 'Weiter' : justDone ? 'Nochmal' : 'Starten'}</button>
+        <button class="btn primary drive-btn grow" id="ch-start">▶ ${bites ? `Häppchen ${k0 + 1} starten` : k0 ? 'Weiter' : justDone ? 'Nochmal' : 'Starten'}</button>
+        <button class="btn good drive-btn grow" id="ch-yes" hidden>✅ Ja, sitzt</button>
+        <button class="btn again drive-btn grow" id="ch-no" hidden>🔁 Noch nicht</button>
         <button class="btn drive-btn grow" id="ch-pause" hidden>Pause</button>
         <button class="btn drive-btn grow" id="ch-skip" hidden>⏭</button>
         <button class="btn drive-btn grow" id="ch-end" hidden>Beenden</button>
       </div>
-      ${k0 ? '<button class="btn small" id="ch-reset" style="margin-top:8px">Von vorn beginnen</button>' : ''}
+      ${k0 && !bites ? '<button class="btn small" id="ch-reset" style="margin-top:8px">Von vorn beginnen</button>' : ''}
     </div>`;
   const reset = $('#ch-reset', root);
   if (reset) reset.onclick = () => { ch.chain = Object.assign({}, ch.chain, { k: 0 }); persist(); chainView(root, book, ch); };
@@ -4640,6 +4760,122 @@ function chainView(root, book, ch) {
     const saveK = k => { ch.chain = Object.assign({}, ch.chain, { k, ts: Date.now() }); book.ts = Date.now(); persist(); };
     const stats = $('#ch-stats', root);
     const showStats = k => { if (stats) stats.lastElementChild.textContent = `Stück ${k + 1} von ${chunks.length}`; };
+
+    if (bites) {
+      // 🍬 Häppchen: nur das letzte Häppchen zum Aufwärmen, dann das neue; am Ende Ja/Nein statt „alles von Anfang an“
+      const showStats2 = k => { if (stats) { stats.firstElementChild.textContent = (ch.bites[k] || {}).title || ''; stats.lastElementChild.textContent = `Häppchen ${k + 1} von ${chunks.length}`; } };
+      const yes = $('#ch-yes', root), no = $('#ch-no', root);
+      const say = async t => { if (cut()) return; const token = { stop: false }; const stop = () => { token.stop = true; stopSpeech(); }; run.abort = stop; await readSentence(book, { t, de: '' }, token); if (run.abort === stop) run.abort = null; };
+      const brick = bt => step(async () => {
+        const b = bt.brick;
+        if (!b) return;
+        paint(`④ Bau um: ${b.t}`, b.t, b.de); await sayDe('Jetzt baust du um. ' + (b.tip || ''));
+        for (const [t, de] of b.ex || []) {
+          if (cut()) return;
+          paint(`④ Bau um: ${b.t}`, '', de); await sayDe(de);
+          paint(`④ Bau um: ${b.t}`, '', de, true);
+          await turn(CHAIN_HINT_MS, DRIVE_SETTLE_MS, DRIVE_TALK_MAX, wordCount(t));
+          if (cut()) return;
+          paint('So geht es', t, de); await say(t);
+        }
+        if (cut()) return;
+        paint(`④ Und du? ${b.t}`, b.t, b.de); await sayDe(`Und jetzt du. Ein Satz über dich, mit: ${b.de}`);
+        paint(`④ Und du? ${b.t}`, b.t, b.de, true);
+        await turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, 30000, 8);
+      });
+      // Ja/Nein per Sprache oder Knopf; 2 = sitzt, 0 = noch nicht, null = nichts verstanden
+      const ask = async () => {
+        let ans = null;
+        const pick = v => { ans = v; run.abort && run.abort(); };
+        yes.onclick = () => pick(2); no.onclick = () => pick(0);
+        yes.hidden = no.hidden = false;
+        for (let tries = 0; tries < 2 && ans === null && alive() && !run.paused; tries++) {
+          paint('Konntest du die vier Zeilen sagen?', '', 'Ja oder Nein', true);
+          await sayDe(tries ? 'Ja oder nein?' : 'Konntest du die vier Zeilen sagen? Ja oder nein.');
+          if (ans !== null || !alive()) break;
+          if (!SR) { await gap(8000); continue; }
+          const t = await driveHear(DRIVE_RATE_MS, 'de-DE', heard, 0, true, true, 'rating');
+          if (ans !== null) break;
+          const cmd = driveParseCommand(t.split('|')[0] || '', true);
+          if (cmd === 'stop') { run.stop = true; break; }
+          const r = driveParseRating(t);
+          if (r !== null && r !== undefined) ans = r >= 2 ? 2 : 0;
+        }
+        yes.hidden = no.hidden = true;
+        return ans;
+      };
+      let k = k0, tries = 0;
+      if (k > 0) {
+        const prev = chunks[k - 1];
+        await step(async () => { paint('Kurz zurück', '', ''); await sayDe('Kurz zurück. Das letzte Häppchen.'); await listenAll(prev); });
+        await step(async () => {
+          paint('Erzähl das letzte Häppchen', '', '', true); await sayDe('Erzähl es nochmal.');
+          await turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, 60000, words(prev));
+        });
+      }
+      while (k < chunks.length && alive()) {
+        const idx = chunks[k], bt = ch.bites[k] || {};
+        showStats2(k);
+        if (!tries) await sayDe(`Häppchen ${k + 1}. ${bt.title || ''}`);
+        for (const i of idx) {
+          await step(async () => {
+            paint(`① Sprich nach`, S[i].t, S[i].de);
+            await sayDe(S[i].de); await sayIt(i);
+            paint(`① Sprich nach`, S[i].t, S[i].de, true);
+            await turn(DRIVE_ANSWER_MS, DRIVE_SETTLE_MS, DRIVE_TALK_MAX, wordCount(S[i].t));
+          });
+          if (!alive()) break;
+        }
+        for (const i of idx) {
+          if (!alive()) break;
+          await step(async () => {
+            paint(`② Sag es selbst`, '', S[i].de);
+            await sayDe(S[i].de);
+            paint(`② Sag es selbst`, '', S[i].de, true);
+            await turn(CHAIN_HINT_MS, DRIVE_SETTLE_MS, DRIVE_TALK_MAX, wordCount(S[i].t));
+            if (cut()) return;
+            paint('So geht es', S[i].t, S[i].de); await sayIt(i);
+          });
+        }
+        if (!alive()) break;
+        await step(async () => {
+          paint('③ Alle vier Zeilen', '', ''); await sayDe('Jetzt du. Alle vier Zeilen.');
+          paint('③ Alle vier Zeilen', '', '', true);
+          await turn(CHAIN_FREE_MS, CHAIN_FREE_SETTLE, 60000, words(idx));
+          if (cut()) return;
+          await listenAll(idx);
+        });
+        if (!alive()) break;
+        if (!tries) await brick(bt);
+        if (!alive()) break;
+        let ans;
+        do { await held(); if (!alive()) break; ans = await ask(); } while (run.paused && alive());
+        if (!alive()) break;
+        if (ans === 2) {
+          bitesDone(book, ch, k);
+          k++; tries = 0;
+          saveK(k < chunks.length ? k : 0);
+          dayLog().chains = (dayLog().chains || 0) + 1;
+          addXP(3);
+          await driveBeep('ok');
+          if (k < chunks.length) await sayDe('Super, das sitzt. Weiter geht es.');
+        } else if (++tries >= BITE_TRIES) {
+          await sayDe('Kein Problem. Nächstes Mal machen wir genau hier weiter.');
+          break;
+        } else await sayDe(ans === 0 ? 'Kein Problem. Wir machen es nochmal.' : 'Ich habe dich nicht verstanden. Wir machen es einfach nochmal.');
+      }
+      const all = Object.keys(bitesOk(ch)).length >= chunks.length;
+      const stillHere = driveRun === run;
+      const noVoice = !!(run.told && run.told.voice);
+      driveStop();
+      if (all && k >= chunks.length) { ch.chain = Object.assign({}, ch.chain, { k: 0, done: Date.now(), runs: ((ch.chain || {}).runs || 0) + 1 }); chainDone = key; addXP(5); }
+      persist();
+      if (syncCfg.token) syncNow();
+      if (!stillHere) return;
+      if (!noVoice) speak(chainDone === key ? 'Geschafft! Alle Häppchen sitzen.' : 'Gespeichert. Nächstes Mal geht es hier weiter.', { lang: 'de' });
+      chainView(root, book, ch);
+      return;
+    }
 
     let k = k0;
     // Weitermachen nach einer Pause: das Bisherige einmal hören und von vorn erzählen

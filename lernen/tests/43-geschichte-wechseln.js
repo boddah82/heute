@@ -4,7 +4,10 @@ const { chromium } = require(process.env.PW || 'playwright');
 const URL = 'http://localhost:8765/';
 (async () => {
   const b = await chromium.launch();
-  const p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  // Häppchen-Karte (seit 30.12.2026 oben auf der Startseite) hier ausblenden: Test prüft den Geschichten-Wegweiser
+  await ctx.route('**/data/haeppchen.js', r => r.fulfill({ body: '', contentType: 'text/javascript' }));
+  const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(URL);
   await p.evaluate(() => {

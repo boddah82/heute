@@ -69,7 +69,7 @@ const revealIf = async p => { if (await p.isVisible('#reveal')) await p.click('#
   await p.click('[data-lang="it"]');
   await p.goto('http://localhost:8765/#home');
   await p.waitForTimeout(300);
-  console.log('home it:', (await p.textContent('.stats')).replace(/\s+/g, ' '));
+  console.log('home it:', (await p.textContent('#los')).replace(/\s+/g, ' '));
   await p.screenshot({ path: S + '/home2.png', fullPage: true });
   const data = await p.evaluate(() => JSON.parse(localStorage.getItem('sl.data.it')));
   console.log('log:', JSON.stringify(data.log), 'srs:', Object.keys(data.srs).length);

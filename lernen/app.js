@@ -8123,6 +8123,7 @@ function losCard() {
       <p class="small" id="los-why" style="margin:6px 0 0">${esc(next.why)}</p>`
       : '<p style="margin:4px 0"><b>✅ Das Wichtigste für heute ist geschafft.</b> <span class="small">Mehr geht immer, muss aber nicht.</span></p>'}
     ${rest.length ? `<details style="margin-top:8px"><summary class="small">Danach (${rest.length})</summary>${rest.map(st => `<a class="plan-step" href="${st.href}"><span class="num">${st.done ? '✓' : '·'}</span><span class="grow"><b>${esc(st.title)}</b><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('')}</details>` : ''}
+    ${(() => { const sp = speakTests(), last = sp[sp.length - 1]; return last && last.ts >= dayStartMs() ? `<p class="small" id="los-sp" style="margin:8px 0 0">🎤 Deine Sprech-Probe von heute: <a href="#sprechprobe/last">📝 Ergebnis ansehen</a> · <a href="#sprechprobe">🔁 nochmal erzählen</a></p>` : ''; })()}
     <p class="small" id="los-go-away" style="margin:8px 0 0">🚶 Gerade unterwegs? ${onTheGo}</p>
     <div class="chips" style="margin:8px 0 0">${LOS_MINS.map(m => `<button class="chip${m === min ? ' on' : ''}" data-los="${m}">${LOS_LABEL[m]}</button>`).join('')}</div>
   </div>`;
@@ -8192,7 +8193,7 @@ async function speakTestFeedback(said) {
     [{ role: 'user', content: `Question: ${q.t}\n\nLearner's answer:\n${said}` }],
     SPTEST_SCHEMA, 3000, { model: SPEAK_MODEL, effort: 'low' });
 }
-views.sprechprobe = function (root) {
+views.sprechprobe = function (root, arg) {
   const q = SPTEST_Q[settings.lang] || SPTEST_Q.it;
   const lang = LANGS[settings.lang].name;
   const l = speakTests();
@@ -8305,6 +8306,8 @@ views.sprechprobe = function (root) {
       if (box) { box.innerHTML = `<div class="notice warn">${esc(e.message)} <button class="btn small" id="sp-retry">Nochmal versuchen</button></div>`; $('#sp-retry', box).onclick = () => result(x, old); }
     }
   };
+  // #sprechprobe/last: direkt das letzte Ergebnis (Text + bessere Sätze), z. B. aus „Heute dran“
+  if (arg === 'last' && l.length) { result(l[l.length - 1], true); return; }
   intro();
 };
 

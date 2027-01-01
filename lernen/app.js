@@ -1649,6 +1649,11 @@ views.home = function (root) {
     ${voiceNotice()}
     ${keyNotice()}
     ${losCard()}
+    ${progressHomeCard()}
+    ${speakTestHomeCard()}
+    ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
+    ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
+    <!-- 01.01.2027: Häppchen-Karte unter „Heute dran“ und Sprechen gerückt (Ricky: oben nur das eine, was dran ist) -->
     ${(() => {
       // 30.12.2026: Häppchen zuerst (Ricky: große Kapitel bleiben auf der Strecke); die Geschichte bleibt mit einem Tipp erreichbar
       const bc = bitesCard();
@@ -1656,10 +1661,6 @@ views.home = function (root) {
       const st = path && path.story;
       return bc + (path ? `<a class="card step" id="path-mini" href="${st && st.cur ? `#read/${st.book.id}~${st.cur.n}` : path.next ? path.next.href : '#read'}"><div class="num">🏁</div><div class="grow"><b>${esc(st ? st.book.title || 'Deine Geschichte' : 'Geschichte')}</b><div class="meta">${st ? `Kapitel ${st.n} von ${st.goal}` : 'große Geschichte, wenn du magst'}</div></div><div>›</div></a>` : '');
     })()}
-    ${progressHomeCard()}
-    ${speakTestHomeCard()}
-    ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
-    ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
     <a class="card step" href="#drive">
       <div class="num">🚗</div>
       <div class="grow"><b>Auto-Modus</b><div class="meta">${(() => { const n = Math.min(dueW, wordBudget()) + dueS + hearQueue().length; const nn = settings.driveNew === false ? 0 : Math.min(newWordsLeft(), newWordPool().pool.length); return n ? `${n} Karten${nn ? ` + ${nn} neue Wörter` : ''} – nur per Sprache` : nn ? `${nn} neue Wörter – nur per Sprache` : 'nichts fällig'; })()}</div></div>
@@ -8083,7 +8084,7 @@ document.addEventListener('click', e => {
 // (3 / 10 / 30 Min., gemerkt in settings.losMin), die App stellt die Schritte zusammen, das Erledigte bekommt ✓.
 // Reihenfolge nach dem 4-Wochen-Plan: Sprech-Probe (wenn fällig) → Häppchen → 🎙 Sprechen → Karten. Kostenlos
 // (Sprechen und die Rückmeldung der Sprech-Probe nutzen Claude wie bisher).
-const LOS_MINS = [3, 10, 30];
+const LOS_MINS = [30, 10, 3];
 function dayStartMs() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
 function losSteps(min) {
   const l = dayLog(), t0 = dayStartMs(), out = [];
@@ -8107,14 +8108,23 @@ function losSteps(min) {
   }
   return out.slice(0, min === 3 ? 1 : min === 10 ? 3 : 5);
 }
+// 01.01.2027 (Ricky: „Was heute am besten dran ist, soll auf einen Blick oben stehen, ein Tipp und ich bin da“):
+// Standard = „Heute“ (alle Schritte, auch Sprech-Probe); ganz oben genau eine Empfehlung mit Grund. Zeitwahl nur zweitrangig.
+// „Gerade unterwegs?“: Übungen nur über Ton (Häppchen, Auto-Modus). Kein Druck nach Pausen: es gibt nichts nachzuholen.
+const LOS_LABEL = { 30: 'Heute', 10: 'nur 10 Min.', 3: 'nur 3 Min.' };
 function losCard() {
-  const min = LOS_MINS.includes(settings.losMin) ? settings.losMin : 10;
-  const steps = losSteps(min), next = steps.find(x => !x.done);
+  const min = LOS_MINS.includes(settings.losMin) ? settings.losMin : 30;
+  const steps = losSteps(min), next = steps.find(x => !x.done), rest = steps.filter(x => x !== next);
+  const ser = bitesActive();
+  const onTheGo = [ser && next && next.id !== 'bite' ? `<a href="#bites/${ser.id}">🍬 Häppchen (nur Ton)</a>` : '', '<a href="#drive">🚗 Auto-Modus</a>'].filter(Boolean).join(' · ');
   return `<div class="card plan" id="los">
-    <div class="row between"><b>▶ Los – wie viel Zeit hast du?</b></div>
-    <div class="chips" style="margin:8px 0">${LOS_MINS.map(m => `<button class="chip${m === min ? ' on' : ''}" data-los="${m}">${m} Min.</button>`).join('')}</div>
-    ${next ? `<a class="btn primary big" id="los-go" href="${next.href}" style="display:block;text-align:center">▶ ${esc(next.title)}</a>` : '<p style="margin:4px 0"><b>✅ Für heute geschafft.</b> <span class="small">Mehr geht immer – unten findest du alles.</span></p>'}
-    ${steps.length > 1 ? steps.map((st, i) => `<a class="plan-step" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④⑤'[i]}</span><span class="grow"><b>${esc(st.title)}</b><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('') : next ? `<p class="muted small" style="margin:6px 0 0">${esc(next.why)}</p>` : ''}
+    <div style="margin-bottom:6px"><b>${next ? '👉 Heute dran' : 'Heute'}</b></div>
+    ${next ? `<a class="btn primary big" id="los-go" href="${next.href}" style="display:block;text-align:center">▶ ${esc(next.title)}</a>
+      <p class="small" id="los-why" style="margin:6px 0 0">${esc(next.why)}</p>`
+      : '<p style="margin:4px 0"><b>✅ Das Wichtigste für heute ist geschafft.</b> <span class="small">Mehr geht immer, muss aber nicht.</span></p>'}
+    ${rest.length ? `<details style="margin-top:8px"><summary class="small">Danach (${rest.length})</summary>${rest.map(st => `<a class="plan-step" href="${st.href}"><span class="num">${st.done ? '✓' : '·'}</span><span class="grow"><b>${esc(st.title)}</b><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('')}</details>` : ''}
+    <p class="small" id="los-go-away" style="margin:8px 0 0">🚶 Gerade unterwegs? ${onTheGo}</p>
+    <div class="chips" style="margin:8px 0 0">${LOS_MINS.map(m => `<button class="chip${m === min ? ' on' : ''}" data-los="${m}">${LOS_LABEL[m]}</button>`).join('')}</div>
   </div>`;
 }
 document.addEventListener('click', e => {

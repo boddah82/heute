@@ -47,10 +47,7 @@ const fail = m => { console.log('FEHLER:', m); process.exitCode = 1; };
       S('Luigi ascolta le sue storie.', 'Luigi hört seine Geschichten.'), S('Giocano a carte.', 'Sie spielen Karten.')] }] }];
     persist();
   });
-  await p.goto(URL + '#home');
-  const home = await p.textContent('#home-chain').catch(() => '');
-  console.log('Startseite:', home.replace(/\s+/g, ' ').trim());
-  if (!/mitsprechen/i.test(home)) fail('Kein Mitsprechen auf der Startseite');
+  // 01.01.2027: Mitsprechen-Karte nicht mehr auf der Startseite (aufgeräumt), Weg über Nacherzählen und Auto-Modus bleibt
   await p.goto(URL + '#read/b1~1~retell');
   if (!(await p.$('#rt-chain'))) fail('Kein Mitsprechen beim Nacherzählen');
   await p.goto(URL + '#drive');

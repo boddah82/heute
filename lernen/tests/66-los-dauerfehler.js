@@ -28,11 +28,12 @@ const ok = (name, cond) => { console.log((cond ? 'OK   ' : 'FEHLER ') + name); i
   await p.goto(URL + '#home'); await p.reload();
   // ▶ Los
   ok('Los-Karte oben', !!(await p.$('#los')) && await p.evaluate(() => document.querySelector('#view').firstElementChild.nextElementSibling !== null));
+  ok('Standard „Heute“: Sprech-Probe oben mit Grund', await p.getAttribute('#los-go', 'href') === '#sprechprobe' && /Messlatte/.test(await p.textContent('#los-why')));
+  ok('unterwegs: Häppchen + Auto-Modus', /Häppchen/.test(await p.textContent('#los-go-away')) && /Auto-Modus/.test(await p.textContent('#los-go-away')));
+  await p.click('[data-los="10"]');
   const go10 = await p.getAttribute('#los-go', 'href');
   ok('10 Min.: zuerst Häppchen ' + go10, go10 === '#bites/la-chiave');
   ok('10 Min.: Sprechen in der Liste', /Sprechen/.test(await p.textContent('#los')));
-  await p.click('[data-los="30"]');
-  ok('30 Min.: Sprech-Probe zuerst', await p.getAttribute('#los-go', 'href') === '#sprechprobe');
   await p.click('[data-los="3"]');
   ok('3 Min.: nur ein Schritt', (await p.$$('#los .plan-step')).length === 0 && !!(await p.$('#los-go')));
   ok('Wahl gemerkt', await p.evaluate(() => settings.losMin) === 3);

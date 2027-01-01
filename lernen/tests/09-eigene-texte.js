@@ -28,7 +28,7 @@ const URL = 'http://localhost:8765/';
   await p.click('#tx-save');
   // Ordnen + Übersetzen laufen automatisch
   await p.waitForSelector('.tx-de .d', { state: 'attached' });
-  console.log('lines:', await p.$$eval('#tx-list li', x => x.length), '| tab:', await p.$eval('.tabs a.on', a => a.dataset.tab));
+  console.log('lines:', await p.$$eval('#tx-list li', x => x.length), '| tab:', await p.$eval('.tabs a.on', a => a.dataset.tab).catch(() => '(kein Reiter, seit 01.01.2027)'));
   console.log('request lines:', JSON.stringify(reqBody.messages[0].content), '| effort:', reqBody.output_config.effort);
   await p.click('[data-td="1"]');
   console.log('line 2 expanded:', (await p.textContent('li[data-i="1"] .tx-de')).replace(/\s+/g, ' ').trim().slice(0, 120));

@@ -29,7 +29,7 @@ const URL = 'http://localhost:8765/';
   await p.click('#tx-save');
   // Ordnen + Übersetzen laufen automatisch
   await p.waitForSelector('.tx-de .d', { state: 'attached' });
-  console.log('lines:', await p.$$eval('#tx-list li', x => x.length), '| tab:', await p.$eval('.tabs a.on', a => a.dataset.tab));
+  console.log('lines:', await p.$$eval('#tx-list li', x => x.length), '| tab:', await p.$eval('.tabs a.on', a => a.dataset.tab).catch(() => '(kein Reiter, seit 01.01.2027)'));
   console.log('request lines:', JSON.stringify(reqBody.messages[0].content), '| effort:', reqBody.output_config.effort);
   // Lern-Karte unter dem Text
   console.log('learn card:', (await p.textContent('#tx-learn')).replace(/\s+/g, ' ').trim().slice(0, 140));

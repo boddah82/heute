@@ -18,11 +18,11 @@ const URL = 'http://localhost:8765/';
     state.log[t - 1] = { sec: { vocab: 600 }, newWords: 15, newSent: 0, reviews: 40, extraNew: 0, secure: 495 };
     persist();
   });
-  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(300);
+  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(300); await p.evaluate(() => { const v = document.querySelector('#view'); v.insertAdjacentHTML('beforeend', missionCard() + progressCard()); bindMission(v); }); // 01.01.2027: Karten nicht mehr auf der Startseite
   const home = (await p.textContent('#view')).replace(/\s+/g, ' ');
   console.log('Etappe:', home.match(/Nächstes Ziel.*?Lerntage/)[0]);
   console.log('Feier 500:', home.includes('500 sichere Wörter!'), '| 137 sichtbar:', home.includes('137'), '| 10.000:', home.includes('10.000'));
-  console.log('Heute zuerst:', (await p.textContent('.plan')).replace(/\s+/g, ' ').trim().slice(0, 160));
+  console.log('Heute zuerst:', await p.evaluate(() => todayPlan().steps.map(x => x.title).join(' | ')));
   console.log('Balken:', await p.$$eval('.bars rect', x => x.length));
   await p.screenshot({ path: process.env.S + '/motivation-home.png', fullPage: true });
   // Häppchen: nach 15 Karten Pause mit Zwischenstand
@@ -42,7 +42,7 @@ const URL = 'http://localhost:8765/';
   console.log('freiwillig:', (await p.textContent('#pane .row.between')).trim());
   // Eigenes Ziel
   await p.evaluate(() => { settings.goalWords = 10000; settings.goalDate = new Date((today() + 72) * 86400000).toISOString().slice(0, 10); saveSettings(); });
-  await p.goto(URL + '#home'); await p.waitForTimeout(200);
+  await p.goto(URL + '#home'); await p.waitForTimeout(200); await p.evaluate(() => { const v = document.querySelector('#view'); v.insertAdjacentHTML('beforeend', missionCard() + progressCard()); bindMission(v); }); // 01.01.2027: Karten nicht mehr auf der Startseite
   console.log('Ziel:', (await p.textContent('#view')).replace(/\s+/g, ' ').match(/🎯 Dein Ziel.*?pro Tag.*?\)\.( Das.*?realistischer\.)?/)[0]);
   // Langsames Tempo (Rückmeldung 02.11.2026): 6 sichere Wörter, kaum Zuwachs → nie „mehr als einem Jahr“, nahes Ziel statt A2
   await p.evaluate(() => {
@@ -51,7 +51,7 @@ const URL = 'http://localhost:8765/';
     state.log = {}; state.log[t - 20] = { sec: { vocab: 720 }, newWords: 3, reviews: 20, secure: 2 }; state.log[t] = { sec: { vocab: 720 }, newWords: 2, reviews: 20, secure: 6, secured: 2 };
     persist();
   });
-  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(300);
+  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(300); await p.evaluate(() => { const v = document.querySelector('#view'); v.insertAdjacentHTML('beforeend', missionCard() + progressCard()); bindMission(v); }); // 01.01.2027: Karten nicht mehr auf der Startseite
   const slow = (await p.textContent('#view')).replace(/\s+/g, ' ');
   console.log('langsam:', slow.match(/Nächstes Ziel.*?Lerntage/)[0], '| Jahr:', slow.includes('Jahr'), '| Steine:', await p.$$eval('.stones', x => x.length));
   console.log('Hebel:', await p.evaluate(() => { const pr = projection(); return pr && { near: pr.near, saved: pr.saved, stage: pr.stageDays }; }));

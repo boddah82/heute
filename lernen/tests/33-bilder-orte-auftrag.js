@@ -60,7 +60,7 @@ const shot = name => require('path').join(process.env.S, name);
     state.islands[0].sentences.slice(0, 3).forEach(s => { state.srs[s.id] = { iv: 8, ef: 2.5, reps: 3, lapses: 0, due: t + 5, ts: 1, ok: 2 }; });
     persist();
   });
-  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(400);
+  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(400); await p.evaluate(() => { const v = document.querySelector('#view'); v.insertAdjacentHTML('beforeend', missionCard() + progressCard()); bindMission(v); }); // 01.01.2027: Karten nicht mehr auf der Startseite
   const kinds = new Set();
   for (let k = 0; k < 6; k++) {
     kinds.add(await p.evaluate(() => todayMission().k));
@@ -69,13 +69,13 @@ const shot = name => require('path').join(process.env.S, name);
   console.log('mission kinds seen:', JSON.stringify([...kinds].sort()), '| expected: ["here","photo","self","spot"] | card:', await p.isVisible('#mission'));
   for (const k of ['spot', 'self']) {
     await p.evaluate(k => { dayLog().missionK = MISSIONS.indexOf(k) + 1; persist(); }, k);
-    await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(300);
+    await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(300); await p.evaluate(() => { const v = document.querySelector('#view'); v.insertAdjacentHTML('beforeend', missionCard() + progressCard()); bindMission(v); }); // 01.01.2027: Karten nicht mehr auf der Startseite
     console.log('mission', k + ':', (await p.textContent('#mission')).replace(/\s+/g, ' ').trim().slice(0, 140));
     await p.$eval('#mission', e => e.scrollIntoView()); await p.screenshot({ path: shot('auftrag-' + k + '.png') });
   }
   // auf „self“ oder „photo“ springen und abhaken
   await p.evaluate(() => { const l = dayLog(); l.missionK = MISSIONS.indexOf('photo') + 1; persist(); });
-  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(400);
+  await p.goto(URL + '#home'); await p.reload(); await p.waitForTimeout(400); await p.evaluate(() => { const v = document.querySelector('#view'); v.insertAdjacentHTML('beforeend', missionCard() + progressCard()); bindMission(v); }); // 01.01.2027: Karten nicht mehr auf der Startseite
   console.log('photo mission:', (await p.textContent('#mission')).includes('Foto-Jagd'), '| has photo button:', !!(await p.$('#mission [data-photo-in]')));
   await p.screenshot({ path: shot('auftrag.png'), fullPage: false });
   await p.click('#ms-done'); await p.waitForTimeout(200);

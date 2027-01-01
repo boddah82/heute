@@ -1283,6 +1283,7 @@ function progressSummary(rows = progressRows()) {
   if (both.length) { const x = both[both.length - 1]; lines.push(`📖 „${esc(x.c.title)}“: vorher <b>${x.pre} %</b> → nachher <b>${x.post} %</b>`); }
   if (sp.length >= 2) lines.push(`🗣 Nacherzählen: <b>${sp[0].said}</b> → <b>${sp[sp.length - 1].said}</b> Wörter`);
   else if (sp.length) lines.push(`🗣 Nacherzählen: <b>${sp[0].said}</b> Wörter`);
+  const st = speakTestLine(); if (st) lines.unshift(st);
   return lines;
 }
 function progressHomeCard() {
@@ -1298,6 +1299,7 @@ views.progress = function (root) {
   const bar = (v, cls) => v === null ? '' : `<div class="progress" style="margin:2px 0;height:8px"><div style="width:${v}%${cls ? ';opacity:.45' : ''}"></div></div>`;
   root.innerHTML = `<h1>📈 Dein Fortschritt</h1>
     <div class="card">${lines.length ? lines.map(l => `<p style="margin:4px 0">${l}</p>`).join('') : '<p>Noch keine Messung. Beim nächsten neuen Kapitel startet die 👂 Hör-Probe automatisch, vor dem Lesen. Nach den vier Schritten kommt sie nochmal.</p>'}</div>
+    ${errCard()}
     ${rows.length ? `<div class="card"><b>Pro Kapitel</b>
       <ul class="list" style="margin-top:6px">${rows.map(x => `<li style="display:block"><div class="small"><b>${esc(x.c.title)}</b> <span class="muted">· ${esc(x.b.title || '')} · ${new Date(x.ts).toLocaleDateString('de-DE')}</span></div>
         ${x.pre !== null ? `<div class="small">👂 vorher ${x.pre} %${x.post !== null ? ` → nachher <b>${x.post} %</b>` : ''}</div>${bar(x.pre, true)}${bar(x.post)}` : ''}
@@ -1646,6 +1648,7 @@ views.home = function (root) {
     <h1>${LANGS[settings.lang].flag} Heute</h1>
     ${voiceNotice()}
     ${keyNotice()}
+    ${losCard()}
     ${(() => {
       // 30.12.2026: Häppchen zuerst (Ricky: große Kapitel bleiben auf der Strecke); die Geschichte bleibt mit einem Tipp erreichbar
       const bc = bitesCard();
@@ -1654,73 +1657,26 @@ views.home = function (root) {
       return bc + (path ? `<a class="card step" id="path-mini" href="${st && st.cur ? `#read/${st.book.id}~${st.cur.n}` : path.next ? path.next.href : '#read'}"><div class="num">🏁</div><div class="grow"><b>${esc(st ? st.book.title || 'Deine Geschichte' : 'Geschichte')}</b><div class="meta">${st ? `Kapitel ${st.n} von ${st.goal}` : 'große Geschichte, wenn du magst'}</div></div><div>›</div></a>` : '');
     })()}
     ${progressHomeCard()}
+    ${speakTestHomeCard()}
     ${talkLocked() ? '' : `<a class="btn primary big speak-btn" href="#speak">🎙 Sprechen<span>${talkCfg.key ? 'kurzes Alltagsgespräch mit Claude' : 'einmal einrichten, dann einfach loslegen'}</span></a>`}
     ${talkLocked() ? '' : `<a class="btn big speak-btn" id="home-coach" href="#coach" style="margin-top:-4px;font-size:20px;padding:14px">🧭 Was jetzt?<span>sag, wo du bist und was los ist – ich sag dir, was jetzt hilft</span></a>`}
-    <div class="card">
-      <!-- 24.12.2026: Minutenbalken + 🔥-Serie ausgeblendet (Ricky: kein Tagesbezug). Daten (state.log, streakInfo) bleiben gespeichert. -->
-      <a href="#awards" class="row between" style="text-decoration:none;color:var(--text)"><span>⭐ <b>${totalXP()}</b> Punkte · ${rankOf(totalXP()).cur.name}</span><span class="muted small">🏅 ${Object.keys(state.badges || {}).length} Abzeichen ›</span></a>
-      <a href="#week" class="small">📅 Wochenrückblick</a>
-    </div>
-    ${(() => {
-      if (path) return '';
-      const plan = todayPlan();
-      if (!plan.steps.length) return '<div class="card"><b>✅ Heute ist alles Wichtige erledigt.</b><p class="muted small">Wenn du magst: ein Gespräch, Hören oder neue Texte.</p></div>';
-      return `<div class="card plan">
-        <b>Heute zuerst</b>
-        ${plan.pause >= 2 ? `<p class="small" style="margin:4px 0 0">Willkommen zurück nach ${plan.pause} Tagen Pause – nichts nachholen, einfach hier weitermachen.</p>` : ''}
-        ${plan.steps.map((st, i) => `<a class="plan-step" href="${st.href}"><span class="num">${'①②③'[i]}</span><span class="grow"><b>${esc(st.title)}</b><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('')}
-      </div>`;
-    })()}
-    ${missionCard()}
-    ${progressCard()}
-    <div class="stats">
-      <div class="stat"><b>${learnedWords}</b><span>Wörter im Training</span></div>
-      <div class="stat"><b>${sentencesInTraining}</b><span>Sätze im Training</span></div>
-      <div class="stat"><b>${l.reviews}</b><span>Abfragen heute</span></div>
-    </div>
-    <a class="card step" href="#level">
-      <div class="num">${levelInfo().stage.id}</div>
-      <div class="grow"><b>Dein Niveau</b><div class="meta">${levelInfo().words} sichere Wörter${levelInfo().acc.total ? ` · ${Math.round(levelInfo().acc.rate * 100)} % Treffer (7 Tage)` : ''}${state.level ? '' : ' · Einstufungstest machen'}</div></div>
-      <div>›</div></a>
-${talkLocked() ? '' : `    <a class="card step" href="#talk">
-      <div class="num">💬</div>
-      <div class="grow"><b>Gespräch führen</b><div class="meta">${talkCfg.key ? `frei sprechen mit Claude · heute ${l.talks || 0} Gespräche · ${minutesToday('talk')} Min.` : 'KI-Gesprächspartner einrichten'}</div></div>
-      <div>›</div></a>`}
-    ${(() => { const ct = chainTarget(); return ct ? `<a class="card step" id="home-chain" href="${ct.href}">
-      <div class="num">🎧</div>
-      <div class="grow"><b>Geschichte mitsprechen</b><div class="meta">„${esc(ct.ch.title)}“ nur mit Ton, unterwegs · ${esc(chainInfo(ct.ch))}</div></div>
-      <div>›</div></a>` : ''; })()}
     <a class="card step" href="#drive">
       <div class="num">🚗</div>
       <div class="grow"><b>Auto-Modus</b><div class="meta">${(() => { const n = Math.min(dueW, wordBudget()) + dueS + hearQueue().length; const nn = settings.driveNew === false ? 0 : Math.min(newWordsLeft(), newWordPool().pool.length); return n ? `${n} Karten${nn ? ` + ${nn} neue Wörter` : ''} – nur per Sprache` : nn ? `${nn} neue Wörter – nur per Sprache` : 'nichts fällig'; })()}</div></div>
       <div>›</div></a>
-    ${dialoge().length ? `<a class="card step" href="#dialog">
-      <div class="num">🗣️</div>
-      <div class="grow"><b>Gespräche üben</b><div class="meta">anhören oder mitsprechen, bis sie sitzen – auch im Auto, kostenlos</div></div>
-      <div>›</div></a>` : ''}
-    <a class="card step" href="#builder/${learnedWords < 300 ? 'modal' : 'drill'}">
-      <div class="num">🧱</div>
-      <div class="grow"><b>Satzbaukasten</b><div class="meta">${learnedWords < 300 ? 'Für den Start: mit wenigen Mustern erste Gespräche führen' : 'Drill: zufällige Sätze laut bilden'} · heute ${l.drill || 0} Sätze</div></div>
-      <div>›</div></a>
-    ${(() => { const ng = nextGrammar(); const gd = grammarList().filter(x => (grammarState()[x.id] || {}).done).length; return `<a class="card step" href="#grammar${ng ? '/' + ng.id : ''}">
-      <div class="num">📐</div>
-      <div class="grow"><b>Grammatik</b><div class="meta">${ng ? 'Als Nächstes: ' + esc(ng.title) : 'Alle Lektionen geschafft'} · ${gd}/${grammarList().length}</div></div>
-      <div>›</div></a>`; })()}
+    <!-- 01.01.2027 (Ricky: „Entferne alles Überflüssige“): Startseite nur noch mit dem, was der 4-Wochen-Plan braucht.
+         Entfernt von der Startseite: Punkte/Abzeichen, Wochenrückblick, „Heute zuerst“, Tagesauftrag, Ziel-Karte, Zahlen,
+         Niveau, 💬 Gespräch führen (doppelt zu 🎙 Sprechen), Mitsprechen-Karte (steckt in Häppchen und Geschichte),
+         Satzbaukasten, Grammatik, Tagesablauf mit Minuten, Methode. Code und Daten bleiben, die Seiten sind per Adresse erreichbar. -->
     <a class="card step" href="#read">
       <div class="num">📖</div>
-      <div class="grow"><b>Lesen</b><div class="meta">${(() => { const b = books(); const open = b.reduce((n, x) => n + x.chapters.filter(c => !c.readTs).length, 0); return b.length ? `${b.length} Geschichte${b.length > 1 ? 'n' : ''}${open ? ` · ${open} Kapitel ungelesen` : ''}` : 'Geschichten auf deinem Niveau – Wort antippen für die Bedeutung'; })()}</div></div>
+      <div class="grow"><b>Lesen</b><div class="meta">${(() => { const b = books().filter(x => !x.bites); const open = b.reduce((n, x) => n + x.chapters.filter(c => !c.readTs).length, 0); return b.length ? `${b.length} Geschichte${b.length > 1 ? 'n' : ''}${open ? ` · ${open} Kapitel ungelesen` : ''}` : 'Geschichten auf deinem Niveau'; })()}</div></div>
       <div>›</div></a>
-    <h2>Tagesablauf (~30 Min.)</h2>
-    ${STEPS.map((s, i) => {
-      const m = minutesToday(s.key);
-      return `<a class="card step ${m >= s.goal ? 'done' : ''}" href="#${s.key}">
-        <div class="num">${m >= s.goal ? '✓' : i + 1}</div>
-        <div class="grow"><div><b>${s.title}</b></div><div class="meta">${m}/${s.goal} Min. · ${info[s.key]}</div></div>
-        <div>›</div></a>`;
-    }).join('')}
-    <p class="muted small">Mitgeliefert: ${starterWords(settings.lang).length} Wörter, nach Häufigkeit sortiert. Übersetzungen ungeprüft – Fehler mit ✎ korrigieren. Mehr unter „Wörter → Eigene“ importieren.</p>
-    <div class="row"><a class="btn grow" href="#settings">⚙️ Einstellungen & Backup</a><a class="btn grow" href="#method">📖 Methode</a></div>`;
-  bindMission(root);
+    ${dialoge().length ? `<a class="card step" href="#dialog">
+      <div class="num">🗣️</div>
+      <div class="grow"><b>Gespräche üben</b><div class="meta">anhören oder mitsprechen, auch im Auto, kostenlos</div></div>
+      <div>›</div></a>` : ''}
+    <div class="row"><a class="btn grow" href="#settings">⚙️ Einstellungen & Backup</a></div>`;
 };
 
 views.method = function (root) {
@@ -3941,7 +3897,7 @@ views.review = function (root) {
   root.innerHTML = `
     <h1>🔁 Sätze wiederholen</h1>
     ${voiceNotice()}
-    <p class="muted small">Deutschen Satz sehen → selbst auf ${LANGS[settings.lang].name} sagen → aufdecken → laut nachsprechen.</p>
+    <p class="muted small">Deutschen Satz sehen → selbst auf ${LANGS[settings.lang].name} sagen → aufdecken → laut nachsprechen. <a href="#islands">🏝️ Deine Satz-Sammlungen</a></p>
     <div id="pane"></div>`;
   recallSession($('#pane', root), ids, {
     big: 'sentence',
@@ -4657,6 +4613,7 @@ function bitesCard() {
     <p class="small" style="margin:4px 0">Häppchen ${k + 1}: <b>${esc(bt.title)}</b> · „${esc(bt.lines[0][0])} …“</p>
     <a class="btn primary big" id="bites-go" href="#bites/${ser.id}" style="display:block;margin-top:8px;text-align:center">▶ Häppchen ${k + 1} (nur Ton, ca. 5 Min.)</a>
     <p class="muted small" style="margin:8px 0 0">4 Zeilen: nachsprechen, selbst sagen, einen Satz auf dein Leben umbauen. Am Ende nur eine Frage: Sitzt es? Dann kommt das nächste Häppchen.</p>
+    ${bitesSeries().length > 1 ? `<p class="small" id="bites-all" style="margin:8px 0 0">Reihen: ${bitesSeries().map(x => { const bb = bitesBook(x.id), d = Object.keys(bitesOk(bb && bb.chapters[0])).length; return `<a href="#bites/${x.id}">${esc(x.title)}</a> <span class="muted">${d >= x.bites.length ? '✅' : `${d}/${x.bites.length}`}</span>`; }).join(' · ')}</p>` : ''}
   </div>`;
 }
 views.bites = function (root, arg) {
@@ -7849,7 +7806,7 @@ const SPEAK_FB_SCHEMA = {
     summary: { type: 'string' },
     sentences: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, required: ['said', 't', 'd', 'why'], properties: { said: { type: 'string' }, t: { type: 'string' }, d: { type: 'string' }, why: { type: 'string' } } },
+      items: { type: 'object', additionalProperties: false, required: ['said', 't', 'd', 'why', 'pattern'], properties: { said: { type: 'string' }, t: { type: 'string' }, d: { type: 'string' }, why: { type: 'string' }, pattern: { type: 'string' } } },
     },
   },
 };
@@ -7933,7 +7890,7 @@ Rules:
 - Do not correct the learner during the conversation; carry on naturally. If you did not understand, ask back as a real person would. If the learner uses German, react in role and continue in ${lang}.
 - "translation": German translation of "reply".
 - "suggestion": one short, natural ${lang} answer the learner could give next, at their level ("t"), with its German translation ("de"). It is only shown if they get stuck.
-- "done": true only when you have closed the scene, otherwise false.`;
+- "done": true only when you have closed the scene, otherwise false.${(() => { const top = errTop(); return top.length ? `\n- The learner keeps making these mistakes (German labels with a correct example): ${top.map(x => `"${x.k}" (e.g. "${x.t}")`).join('; ')}. Within the role-play, naturally create 1–2 moments where the learner needs exactly these structures (e.g. ask a question whose natural answer uses them). Never mention the mistakes during the conversation.` : ''; })()}`;
 }
 
 async function speakSend(t, text, hidden) {
@@ -8030,6 +7987,7 @@ Pick the 2–3 learner answers where a better sentence helps most in real life (
 - "d": natural German translation of "t".
 - "why": explanation in simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (for example "avevo: -vo heißt ich, früher"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets.
 Ignore punctuation, capitals and likely speech-recognition glitches. Think about what the learner probably MEANT: a word that sounds similar to the right one may be a recognition error (e.g. "bisogna" for "ho bisogno di" = ich brauche). Then say in "why" what they probably wanted to say and that it was nearly right, instead of only explaining the wrong word. If the learner spoke very well, still give 2 sentences that would sound even more native.
+${errPatternRule()}
 "summary": 1–2 encouraging German sentences: what went well and one thing to watch.`,
       [{ role: 'user', content: `Situation: ${sit.role.replace('{city}', settings.lang === 'it' ? 'Rome' : 'London')}\n\n${transcript}` }],
       SPEAK_FB_SCHEMA, 3000, { model: SPEAK_MODEL, effort: 'low' });
@@ -8054,6 +8012,7 @@ Ignore punctuation, capitals and likely speech-recognition glitches. Think about
     return x.id;
   });
   isl.ts = Date.now();
+  errNote(sents);
   const l = dayLog();
   l.talks = (l.talks || 0) + 1;
   persist();
@@ -8082,6 +8041,259 @@ Ignore punctuation, capitals and likely speech-recognition glitches. Think about
     });
   };
 }
+
+
+// ---------- 🔁 Dauerfehler (01.01.2027, 4-Wochen-Plan) ----------
+// Bei jeder Rückmeldung (🎙 Sprechen, 🎤 Sprech-Probe) nennt Claude zu jedem besseren Satz die Gewohnheit dahinter
+// („pattern“, kurzes deutsches Stichwort). Die App zählt sie in state.errs = { Stichwort: { n, ts, t, d, why } }.
+// Was 2× oder öfter vorkommt, ist ein Dauerfehler: Claude baut in 🎙 Sprechen gezielt Momente ein, in denen genau das
+// gebraucht wird, und die Karte „Deine Dauerfehler“ zeigt den richtigen Satz. Keine Mehrkosten (ein paar Wörter mehr).
+function errPatternRule() {
+  const known = Object.keys(state.errs || {}).slice(-30);
+  return `"pattern": the underlying habit behind this mistake as a short German label (2–6 words, e.g. "sono statt ho bei Bewegung", "Verb-Endung für ich: -o", "deutsche Wortstellung"), so repeated mistakes can be counted. ${known.length ? `If it is the same habit as one of these existing labels, copy that label exactly: ${JSON.stringify(known)}. ` : ''}Use "" if the sentence only sounds more natural and there was no real mistake.`;
+}
+function errNote(sents) {
+  const e = state.errs || (state.errs = {});
+  (sents || []).forEach(x => {
+    const k = String(x.pattern || '').trim().slice(0, 60);
+    if (!k || !x.t) return;
+    const o = e[k] || (e[k] = { n: 0 });
+    Object.assign(o, { n: o.n + 1, ts: Date.now(), t: x.t, d: x.d || '', why: x.why || '' });
+  });
+}
+function errTop(n = 3) {
+  return Object.entries(state.errs || {}).filter(([, v]) => v.n >= 2).sort((a, b) => b[1].n - a[1].n || b[1].ts - a[1].ts).slice(0, n).map(([k, v]) => Object.assign({ k }, v));
+}
+function errCard() {
+  const top = errTop();
+  if (!top.length) return '';
+  return `<div class="card" id="err-card"><b>🔁 Deine Dauerfehler</b><p class="muted small" style="margin:2px 0 6px">Kam beim Sprechen mehrmals vor. 🎙 Sprechen baut genau dafür Gelegenheiten ein.</p>
+    <ul class="list">${top.map((x, i) => `<li><button class="btn small" data-err="${i}">🔊</button><div class="grow"><div class="small"><b>${esc(x.k)}</b> <span class="muted">· ${x.n}×</span></div>
+      <div class="t">${esc(x.t)}</div><div class="d">${esc(x.d)}</div>${x.why ? `<div class="why small">💡 ${esc(x.why)}</div>` : ''}</div></li>`).join('')}</ul></div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-err]');
+  if (!b) return;
+  const x = errTop()[Number(b.dataset.err)];
+  if (x) speak(x.t);
+});
+
+// ---------- ▶ Los (01.01.2027, 4-Wochen-Plan): ein Knopf, die App entscheidet ----------
+// Ricky lernt spontan zwischendurch und verliert sich bei zu viel Auswahl. Er wählt nur, wie viel Zeit er hat
+// (3 / 10 / 30 Min., gemerkt in settings.losMin), die App stellt die Schritte zusammen, das Erledigte bekommt ✓.
+// Reihenfolge nach dem 4-Wochen-Plan: Sprech-Probe (wenn fällig) → Häppchen → 🎙 Sprechen → Karten. Kostenlos
+// (Sprechen und die Rückmeldung der Sprech-Probe nutzen Claude wie bisher).
+const LOS_MINS = [3, 10, 30];
+function dayStartMs() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function losSteps(min) {
+  const l = dayLog(), t0 = dayStartMs(), out = [];
+  const sp = speakTests(), lastSp = sp[sp.length - 1];
+  const spDue = SR && (!lastSp || spDays(lastSp.ts) >= 7);
+  const spToday = lastSp && lastSp.ts >= t0;
+  if (min >= 30 && (spDue || spToday)) out.push({ id: 'probe', href: '#sprechprobe', title: '🎤 Sprech-Probe', why: '3 Min. erzählen – deine Messlatte für diese Woche', done: !!spToday });
+  const ser = bitesActive();
+  if (ser && min >= 10) {
+    const b = bitesBook(ser.id), ok = bitesOk(b && b.chapters[0]);
+    const doneToday = Object.values(ok).some(ts => ts >= t0);
+    const k = b && b.chapters[0].chain && b.chapters[0].chain.k < ser.bites.length ? b.chapters[0].chain.k : 0;
+    out.push({ id: 'bite', href: `#bites/${ser.id}`, title: `🍬 Häppchen: ${ser.bites[k].title}`, why: `${ser.title} · 4 Zeilen, nur Ton, ca. 5 Min.`, done: doneToday });
+  }
+  if (talkCfg.key && !talkLocked() && min >= 10) out.push({ id: 'speak', href: '#speak', title: '🎙 Sprechen', why: 'kurzes Alltagsgespräch, danach 2–3 bessere Sätze', done: (l.talks || 0) > 0 });
+  const dueW = Math.min(dueIds(isWordId).length, wordBudget()), dueS = dueIds(id => id.startsWith('s:')).length;
+  if (dueS && (min >= 30 || min === 3)) out.push({ id: 'sent', href: '#review', title: `🔁 Sätze: ${Math.min(dueS, 10)} fällige`, why: 'die verbesserten Sätze aus dem Sprechen kommen zuerst', done: false });
+  if (dueW) out.push({ id: 'words', href: '#vocab/recall', title: `🃏 Wörter: ${bitesText(Math.min(dueW, min === 3 ? settings.bite : dueW))}`, why: 'fällige Karten, je Häppchen wenige Minuten', done: false });
+  if (!out.some(x => !x.done) && ser && min < 10) {
+    out.push({ id: 'bite', href: `#bites/${ser.id}`, title: '🍬 Ein Häppchen', why: `${ser.title} · eher 5 Min.`, done: false });
+  }
+  return out.slice(0, min === 3 ? 1 : min === 10 ? 3 : 5);
+}
+function losCard() {
+  const min = LOS_MINS.includes(settings.losMin) ? settings.losMin : 10;
+  const steps = losSteps(min), next = steps.find(x => !x.done);
+  return `<div class="card plan" id="los">
+    <div class="row between"><b>▶ Los – wie viel Zeit hast du?</b></div>
+    <div class="chips" style="margin:8px 0">${LOS_MINS.map(m => `<button class="chip${m === min ? ' on' : ''}" data-los="${m}">${m} Min.</button>`).join('')}</div>
+    ${next ? `<a class="btn primary big" id="los-go" href="${next.href}" style="display:block;text-align:center">▶ ${esc(next.title)}</a>` : '<p style="margin:4px 0"><b>✅ Für heute geschafft.</b> <span class="small">Mehr geht immer – unten findest du alles.</span></p>'}
+    ${steps.length > 1 ? steps.map((st, i) => `<a class="plan-step" href="${st.href}"><span class="num">${st.done ? '✓' : '①②③④⑤'[i]}</span><span class="grow"><b>${esc(st.title)}</b><span class="meta">${esc(st.why)}</span></span><span>›</span></a>`).join('') : next ? `<p class="muted small" style="margin:6px 0 0">${esc(next.why)}</p>` : ''}
+  </div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-los]');
+  if (!b) return;
+  settings.losMin = Number(b.dataset.los); saveSettings();
+  const c = $('#los'); if (c) c.outerHTML = losCard();
+});
+
+// ---------- 🎤 Sprech-Probe (01.01.2027, Ricky: Ziel „in 4 Wochen sprechen“, braucht eine Messlatte) ----------
+// Immer dieselbe Frage („Wie war dein Tag?“), 3 Minuten frei erzählen. Die App zählt Wörter, Wörter pro Minute und
+// verschiedene Wörter; mit Claude-Schlüssel gibt Claude Haiku 3 bessere Sätze (geschätzt unter 1 Cent), die in die
+// Satz-Wiederholung kommen (Insel „Sprech-Probe“). Am besten einmal pro Woche, aber nicht gesperrt (eigenes Tempo).
+// Gespeichert: state.speakTests = [{ ts, secs, said, words, uniq, wpm, fb: { summary, sentences }, cost }]
+const SPTEST_SECS = 180;
+const SPTEST_Q = {
+  it: { t: 'Com’è andata la tua giornata? Raccontami cosa hai fatto oggi e cosa fai ancora.', de: 'Wie war dein Tag? Erzähl, was du heute gemacht hast und was du noch machst.' },
+  en: { t: 'How was your day? Tell me what you did today and what you are still going to do.', de: 'Wie war dein Tag? Erzähl, was du heute gemacht hast und was du noch machst.' },
+};
+const SPTEST_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['summary', 'sentences'],
+  properties: {
+    summary: { type: 'string' },
+    sentences: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['said', 't', 'd', 'why', 'pattern'], properties: { said: { type: 'string' }, t: { type: 'string' }, d: { type: 'string' }, why: { type: 'string' }, pattern: { type: 'string' } } } },
+  },
+};
+function speakTests() { return state.speakTests || (state.speakTests = []); }
+function uniqWords(t) { return new Set((t || '').toLowerCase().replace(/\[DE:[^\]]*\]/g, ' ').match(/\p{L}+/gu) || []).size; }
+function spDays(ts) { return Math.floor((Date.now() - ts) / 864e5); }
+function speakTestLine() {
+  const l = speakTests();
+  if (!l.length) return '';
+  const a = l[0], z = l[l.length - 1];
+  return l.length >= 2
+    ? `🎤 Sprech-Probe (3 Min.): <b>${a.words}</b> → <b>${z.words}</b> Wörter <span class="muted">(${l.length} Proben)</span>`
+    : `🎤 Sprech-Probe (3 Min.): <b>${a.words}</b> Wörter <span class="muted">(dein Startwert)</span>`;
+}
+function speakTestHomeCard() {
+  if (!SR) return '';
+  const l = speakTests(), last = l[l.length - 1];
+  const due = !last || spDays(last.ts) >= 7;
+  const meta = !last ? '3 Minuten erzählen, wie dein Tag war – dein Startwert, kostenlos zu messen'
+    : due ? `letzte vor ${spDays(last.ts)} Tagen: ${last.words} Wörter – Zeit für die nächste`
+    : `zuletzt ${last.words} Wörter · nächste in ${7 - spDays(last.ts)} Tag${7 - spDays(last.ts) === 1 ? '' : 'en'}`;
+  return `<a class="card step${due ? '' : ' done'}" id="home-sptest" href="#sprechprobe"><div class="num">🎤</div><div class="grow"><b>Sprech-Probe${due ? '' : ' ✓'}</b><div class="meta">${meta}</div></div><div>›</div></a>`;
+}
+function islandAdd(id, title, icon, sents) {
+  let isl = state.islands.find(i => i.id === id);
+  if (!isl) { isl = { id, title, icon, sentences: [], ts: Date.now() }; state.islands.push(isl); }
+  (sents || []).filter(s => s.t && s.t.trim()).slice(0, 3).forEach(s => {
+    if (isl.sentences.some(x => x.t === s.t.trim())) return;
+    isl.sentences.push({ id: 's:' + uid(), t: s.t.trim(), d: (s.d || '').trim(), why: (s.why || '').trim(), said: s.said, prio: 1, ts: Date.now() });
+  });
+  isl.ts = Date.now();
+}
+async function speakTestFeedback(said) {
+  const lang = settings.lang === 'it' ? 'Italian' : 'British English';
+  const q = SPTEST_Q[settings.lang] || SPTEST_Q.it;
+  return callClaude(
+    `${settings.teen ? TEEN_RULES + '\n\n' : ''}You coach a German-speaking ${lang} learner (level ${talkStage().id}). Once a week the learner answers the same question by voice for up to 3 minutes, to measure progress in free everyday speaking. Input comes from speech recognition: ignore punctuation, capitals and obvious recognition glitches. The goal is everyday speaking, not grammar knowledge.
+- "sentences": exactly 3 places where a better sentence helps most for talking about one's own day. "said" = the learner's words verbatim (short), "t" = one short, reusable, natural, idiomatic ${lang} sentence in first person (max. about 12 words) that says what the learner meant – never add content the learner did not say, "d" = natural German translation, "why" = simple German like a good teacher, du-Form, 1–2 short sentences: a rule of thumb or an aha moment (e.g. "ho fatto: so sagst du, was du heute schon gemacht hast"). No grammar jargon; if a grammar word is unavoidable, explain it in brackets. Write numbers as words. "t" is ALWAYS ${lang}.
+- If the learner said almost nothing or mostly German, give 3 simple ${lang} sentences about a normal day that fit what they tried to say.
+- ${errPatternRule()}
+- "summary": 1–2 honest, encouraging German sentences, du-Form: what went well and the one thing to practise next. No empty praise.`,
+    [{ role: 'user', content: `Question: ${q.t}\n\nLearner's answer:\n${said}` }],
+    SPTEST_SCHEMA, 3000, { model: SPEAK_MODEL, effort: 'low' });
+}
+views.sprechprobe = function (root) {
+  const q = SPTEST_Q[settings.lang] || SPTEST_Q.it;
+  const lang = LANGS[settings.lang].name;
+  const l = speakTests();
+  const chart = () => {
+    const xs = speakTests();
+    if (!xs.length) return '';
+    const max = Math.max(...xs.map(x => x.words), 1);
+    return `<div class="card" id="sp-hist"><b>Deine Proben</b><ul class="list" style="margin-top:6px">${xs.map((x, i) => `<li style="display:block"><div class="row between small"><span>${i ? `Probe ${i + 1}` : 'Start'} · ${new Date(x.ts).toLocaleDateString('de-DE')}</span><b>${x.words} Wörter</b></div>
+      <div class="progress" style="margin:2px 0;height:8px"><div style="width:${Math.round(x.words / max * 100)}%"></div></div>
+      <div class="muted small">${x.wpm} pro Minute · ${x.uniq} verschiedene Wörter · ${Math.round(x.secs / 60 * 10) / 10} Min.</div></li>`).join('')}</ul></div>`;
+  };
+  const intro = () => {
+    const last = l[l.length - 1];
+    root.innerHTML = `<h1>🎤 Sprech-Probe</h1>
+      <div class="card"><p>Einmal pro Woche dieselbe Frage. Du erzählst bis zu <b>3 Minuten</b> auf ${lang}. Die App zählt, wie viel du sagst – so siehst du schwarz auf weiß, ob es vorwärtsgeht.</p>
+        <p class="muted small">Fehler und Pausen sind egal. Einfach weiterreden, auch mit ganz einfachen Sätzen. Nicht vorher üben, sonst stimmt die Messung nicht.</p></div>
+      <div class="card"><div class="muted small">Die Frage</div><p class="reader" style="font-size:19px;margin:4px 0" id="sp-q">${esc(q.t)}</p><p class="muted small" style="margin:0">${esc(q.de)}</p>
+        <button class="btn small" id="sp-hear" style="margin-top:6px">🔊 Anhören</button></div>
+      ${!SR ? '<div class="notice warn">Dieser Browser hat keine Spracherkennung. Bitte Chrome (Android/PC) oder Safari (iPhone) nutzen.</div>'
+        : `<button class="btn primary big" id="sp-start" style="padding:18px;font-size:20px;display:block;width:100%">▶ Los (3 Min.)</button>`}
+      ${last ? `<p class="muted small">Letzte Probe vor ${spDays(last.ts)} Tag${spDays(last.ts) === 1 ? '' : 'en'}. Am besten misst du im Abstand von etwa einer Woche.</p>` : ''}
+      ${chart()}
+      ${l.length && l[l.length - 1].fb ? `<a class="btn" href="#sprechprobe" id="sp-lastfb">Letzte Rückmeldung ansehen</a>` : ''}`;
+    $('#sp-hear', root).onclick = () => speak(q.t);
+    if ($('#sp-start', root)) $('#sp-start', root).onclick = run;
+    if ($('#sp-lastfb', root)) $('#sp-lastfb', root).onclick = e => { e.preventDefault(); result(l[l.length - 1], true); };
+  };
+  const run = () => {
+    stopSpeech(); cancelDictation();
+    const hash = location.hash, t0 = Date.now();
+    let said = '', finished = false;
+    root.innerHTML = `<h1>🎤 Erzähl …</h1>
+      <div class="card" style="text-align:center"><p class="small" style="margin:0 0 6px">${esc(q.t)}</p>
+        <div style="font-size:34px;font-weight:700" id="sp-clock">3:00</div>
+        <div class="progress" style="margin-top:8px"><div id="sp-bar" style="width:0%"></div></div>
+        <div class="muted small" id="sp-count" style="margin-top:6px">0 Wörter</div></div>
+      <p class="muted small" id="sp-live" style="min-height:3em"></p>
+      <button class="btn primary big" id="sp-done" style="display:block;width:100%">✓ Fertig</button>
+      <button class="btn small" id="sp-cancel" style="margin-top:8px">Abbrechen (nicht speichern)</button>`;
+    const d = dictation(t => {
+      said = t;
+      const c = $('#sp-count'); if (c) c.textContent = countWords(t) + ' Wörter';
+      const lv = $('#sp-live'); if (lv) lv.textContent = t.split(/\s+/).slice(-14).join(' ');
+    }, null, (SPTEST_SECS + 3) * 1000);
+    activeDictation = d;
+    const tick = setInterval(() => {
+      const s = Math.min(SPTEST_SECS, Math.round((Date.now() - t0) / 1000)), left = SPTEST_SECS - s;
+      const c = $('#sp-clock'), b = $('#sp-bar');
+      if (c) c.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      if (b) b.style.width = Math.round(s / SPTEST_SECS * 100) + '%';
+    }, 500);
+    const end = async save => {
+      if (finished) return;
+      finished = true;
+      clearInterval(tick);
+      let text = said;
+      try { if (save) { d.stop(); text = (await d.done) || said; } else d.cancel(); } catch (e) { toast(e.message); }
+      activeDictation = null;
+      if (navigator.vibrate) navigator.vibrate(200);
+      if (location.hash !== hash) return;
+      if (!save) { intro(); return; }
+      if (!text.trim()) { toast('Nichts erkannt – nochmal versuchen'); intro(); return; }
+      const secs = Math.max(10, Math.min(SPTEST_SECS, Math.round((Date.now() - t0) / 1000)));
+      const words = countWords(text);
+      const x = { ts: Date.now(), secs, said: text, words, uniq: uniqWords(text), wpm: Math.round(words / (secs / 60)) };
+      speakTests().push(x);
+      addXP(10); persist();
+      result(x);
+    };
+    d.done.then(() => end(true), e => { toast(e.message); end(false); });
+    $('#sp-done', root).onclick = () => end(true);
+    $('#sp-cancel', root).onclick = () => end(false);
+  };
+  const result = async (x, old) => {
+    const xs = speakTests(), i = xs.indexOf(x), first = xs[0], prev = i > 0 ? xs[i - 1] : null;
+    const cmp = prev ? `<p>Letztes Mal: <b>${prev.words}</b> Wörter → jetzt <b>${x.words}</b>${first !== prev ? ` <span class="muted">(Start: ${first.words})</span>` : ''}</p>
+      <p class="small">${x.words > prev.words ? 'Mehr gesagt als letztes Mal. Genau das ist Fortschritt.' : 'Diesmal nicht mehr als letztes Mal. Das passiert: Tagesform, müde, wenig erlebt. Wichtig ist die Richtung über mehrere Wochen.'}</p>`
+      : '<p class="small">Das ist dein Startwert. In einer Woche dieselbe Frage nochmal – dann siehst du den Unterschied.</p>';
+    root.innerHTML = `<h1>🎤 ${old ? 'Letzte Probe' : 'Geschafft'}</h1>
+      <div class="card flash" id="sp-result"><div class="target">${x.words} Wörter</div>
+        <p class="small" style="margin:4px 0">${x.wpm} pro Minute · ${x.uniq} verschiedene Wörter · ${Math.round(x.secs / 60 * 10) / 10} Min.</p>${cmp}
+        <p class="muted small">Grobe Zählung über die Spracherkennung, nicht genau.</p></div>
+      <details class="card small"><summary>Was die App verstanden hat</summary><p>${esc(x.said)}</p></details>
+      <div id="sp-fb">${x.fb ? '' : talkCfg.key && !keyBad() ? '<div class="card">🤖 Claude sucht 3 bessere Sätze für dich …</div>' : '<p class="muted small">Mit Claude-Schlüssel bekämst du hier 3 bessere Sätze (geschätzt unter 1 Cent).</p>'}</div>
+      ${chart()}
+      <div id="sp-err">${errCard()}</div>
+      <a class="btn primary big" href="#home" style="display:block">Fertig</a>`;
+    const show = () => {
+      const fb = x.fb, box = $('#sp-fb', root);
+      if (!fb || !box) return;
+      box.innerHTML = `<div class="card"><p>${esc(fb.summary)}</p>${x.cost ? `<p class="muted small">Kosten ${centText(x.cost)}</p>` : ''}</div>
+        <ul class="list card">${(fb.sentences || []).map((s, k) => `<li><button class="btn small" data-sp="${k}">🔊</button><div class="grow">
+          ${s.said ? `<div class="d" style="text-decoration:line-through">${esc(s.said)}</div>` : ''}<div class="t">${esc(s.t)}</div><div class="d">${esc(s.d)}</div>
+          <div class="why small">💡 <b>Warum so?</b> ${esc(s.why)}</div></div></li>`).join('')}</ul>
+        <p class="muted small">✓ Diese Sätze sind in deiner Satz-Wiederholung (Insel „Sprech-Probe“) und kommen zuerst dran.</p>`;
+      $$('[data-sp]', box).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.sp].t); });
+    };
+    if (x.fb) { show(); return; }
+    if (!talkCfg.key || keyBad() || old) return;
+    const hash = location.hash;
+    try {
+      const r = await speakTestFeedback(x.said);
+      x.fb = r.data; x.cost = r.cost;
+      islandAdd('sptest-' + settings.lang, 'Sprech-Probe', '🎤', r.data.sentences);
+      errNote(r.data.sentences);
+      persist();
+      if (location.hash === hash) { show(); const ec = $('#sp-err', root); if (ec) ec.innerHTML = errCard(); }
+    } catch (e) { const box = $('#sp-fb', root); if (box) box.innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
+  };
+  intro();
+};
 
 views.awards = function (root) {
   checkBadges(true);
@@ -9099,7 +9311,7 @@ function route() {
   if ((view === 'speak' || view === 'coach') && talkLocked()) view = 'locked';
   applyLock();
   activeStep = view === 'builder' || view === 'grammar' || view === 'here' ? 'islands' : view === 'texts' || view === 'read' || view === 'dialog' ? 'listen' : view === 'talk' || view === 'speak' ? 'talk' : STEPS.some(s => s.key === view) ? view : null;
-  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' || view === 'speak' || view === 'coach' ? 'home' : view === 'dialog' ? 'listen' : view;
+  const tab = view === 'builder' || view === 'texts' || view === 'grammar' || view === 'here' ? 'islands' : view === 'week' || view === 'speak' || view === 'coach' || view === 'sprechprobe' ? 'home' : view === 'dialog' ? 'listen' : view;
   $$('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const root = $('#view');
   views[view](root, arg);

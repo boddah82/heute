@@ -89,6 +89,11 @@ const ok = (name, cond) => { console.log((cond ? 'OK   ' : 'FEHLER ') + name); i
   await p.click('#sp-lastfb');
   await p.waitForSelector('[data-sp]', { timeout: 10000 });
   ok('fehlende Verbesserungen werden nachgeholt', bodies.length === nBefore + 1);
+  await p.goto(URL + '#home');
+  ok('Heute dran: heutige Probe mit Ergebnis + nochmal', /Ergebnis ansehen/.test(await p.textContent('#los-sp')) && await p.isVisible('#los-sp a[href="#sprechprobe"]'));
+  await p.click('#los-sp a[href="#sprechprobe/last"]');
+  await p.waitForSelector('#sp-said');
+  ok('ein Tipp → letztes Ergebnis', /sono andato/.test(await p.textContent('#sp-said')));
   ok('keine Fehler: ' + errs.join(' | '), !errs.length);
   await b.close();
   console.log(fail ? `${fail} FEHLER` : 'Alles OK');

@@ -8215,7 +8215,7 @@ views.sprechprobe = function (root) {
         : `<button class="btn primary big" id="sp-start" style="padding:18px;font-size:20px;display:block;width:100%">▶ Los (3 Min.)</button>`}
       ${last ? `<p class="muted small">Letzte Probe vor ${spDays(last.ts)} Tag${spDays(last.ts) === 1 ? '' : 'en'}. Am besten misst du im Abstand von etwa einer Woche.</p>` : ''}
       ${chart()}
-      ${l.length && l[l.length - 1].fb ? `<a class="btn" href="#sprechprobe" id="sp-lastfb">Letzte Rückmeldung ansehen</a>` : ''}`;
+      ${l.length ? `<a class="btn" href="#sprechprobe" id="sp-lastfb" style="display:block;margin-top:8px">📝 Letzte Probe ansehen: was du gesagt hast${l[l.length - 1].fb ? ' + bessere Sätze' : ''}</a>` : ''}`;
     $('#sp-hear', root).onclick = () => speak(q.t);
     if ($('#sp-start', root)) $('#sp-start', root).onclick = run;
     if ($('#sp-lastfb', root)) $('#sp-lastfb', root).onclick = e => { e.preventDefault(); result(l[l.length - 1], true); };
@@ -8275,7 +8275,7 @@ views.sprechprobe = function (root) {
       <div class="card flash" id="sp-result"><div class="target">${x.words} Wörter</div>
         <p class="small" style="margin:4px 0">${x.wpm} pro Minute · ${x.uniq} verschiedene Wörter · ${Math.round(x.secs / 60 * 10) / 10} Min.</p>${cmp}
         <p class="muted small">Grobe Zählung über die Spracherkennung, nicht genau.</p></div>
-      <details class="card small"><summary>Was die App verstanden hat</summary><p>${esc(x.said)}</p></details>
+      <div class="card small" id="sp-said"><b>Das hast du gesagt</b> <span class="muted">(so hat die App es verstanden)</span><p style="margin:4px 0 0">${esc(x.said)}</p></div>
       <div id="sp-fb">${x.fb ? '' : talkCfg.key && !keyBad() ? '<div class="card">🤖 Claude sucht 3 bessere Sätze für dich …</div>' : '<p class="muted small">Mit Claude-Schlüssel bekämst du hier 3 bessere Sätze (geschätzt unter 1 Cent).</p>'}</div>
       ${chart()}
       <div id="sp-err">${errCard()}</div>
@@ -8291,7 +8291,7 @@ views.sprechprobe = function (root) {
       $$('[data-sp]', box).forEach(b => { b.onclick = () => speak(fb.sentences[b.dataset.sp].t); });
     };
     if (x.fb) { show(); return; }
-    if (!talkCfg.key || keyBad() || old) return;
+    if (!talkCfg.key || keyBad()) return;
     const hash = location.hash;
     try {
       const r = await speakTestFeedback(x.said);
@@ -8300,7 +8300,10 @@ views.sprechprobe = function (root) {
       errNote(r.data.sentences);
       persist();
       if (location.hash === hash) { show(); const ec = $('#sp-err', root); if (ec) ec.innerHTML = errCard(); }
-    } catch (e) { const box = $('#sp-fb', root); if (box) box.innerHTML = `<div class="notice warn">${esc(e.message)}</div>`; }
+    } catch (e) {
+      const box = $('#sp-fb', root);
+      if (box) { box.innerHTML = `<div class="notice warn">${esc(e.message)} <button class="btn small" id="sp-retry">Nochmal versuchen</button></div>`; $('#sp-retry', box).onclick = () => result(x, old); }
+    }
   };
   intro();
 };
@@ -8612,7 +8615,8 @@ function mergeState(a, b) {
     new Set(Object.keys(x).concat(Object.keys(y))).forEach(k => { if (k !== 'sec') out[k] = Math.max(x[k] || 0, y[k] || 0); });
     log[day] = out;
   });
-  return {
+  // Unbekannte Felder nicht wegwerfen: erst alles von beiden Seiten übernehmen, dann die gemischten Felder darüber
+  return Object.assign({}, b, a, {
     words: mergeList(a.words, b.words), islands, srs, notes, noteTs, overrides, log, deleted, resetAt: a.resetAt,
     badges: Object.assign({}, b.badges || {}, a.badges || {}),
     level: !a.level ? b.level : !b.level ? a.level : (b.level.ts || 0) > (a.level.ts || 0) ? b.level : a.level,
@@ -8625,7 +8629,10 @@ function mergeState(a, b) {
     weekTests: byTs(a.weekTests, b.weekTests),
     examples: byTs(a.examples, b.examples),
     rest: byTs(a.rest, b.rest),
-  };
+    // 01.01.2027: Sprech-Proben und Dauerfehler gingen beim Sync verloren (Schlüssel fehlten hier). Neue Felder bitte hier ergänzen.
+    speakTests: (() => { const m = new Map(); (a.speakTests || []).concat(b.speakTests || []).forEach(x => { const o = m.get(x.ts); m.set(x.ts, o && o.fb && !x.fb ? o : x); }); return [...m.values()].sort((x, y) => x.ts - y.ts); })(),
+    errs: byTs(a.errs, b.errs),
+  });
 }
 
 async function gh(path, opts = {}) {
@@ -9299,7 +9306,8 @@ async function chatAsk(text) {
 
 async function autoSync() {
   // Laufenden Auto-Modus nicht durch Neuaufbau abbrechen – grade() arbeitet ohnehin mit dem neuen state
-  if (await syncNow() && !driveRun) route();
+  // Auch nicht während einer Aufnahme oder auf der Sprech-Probe (01.01.2027: Ergebnis verschwand nach dem Erzählen)
+  if (await syncNow() && !driveRun && !activeDictation && !location.hash.startsWith('#sprechprobe')) route();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) autoSync(); });
 setInterval(() => { if (!document.hidden && Date.now() - syncCfg.last > 10 * 60000) autoSync(); }, 60000);

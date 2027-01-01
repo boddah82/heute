@@ -74,6 +74,21 @@ const ok = (name, cond) => { console.log((cond ? 'OK   ' : 'FEHLER ') + name); i
   await p.click('#sp-cancel');
   await p.waitForSelector('#sp-start');
   ok('Abbrechen: nichts gespeichert', await p.evaluate(() => state.speakTests.length) === 2);
+  // 01.01.2027: Sync darf Sprech-Proben und Dauerfehler nicht verlieren, Letzte Probe immer aufrufbar
+  const m = await p.evaluate(() => { const loc = JSON.parse(JSON.stringify(state)); loc.errs = { x: { n: 2, ts: 5 } }; const rem = { words: [], srs: {}, speakTests: [{ ts: 1, words: 3, said: 'ciao' }], foo: 1 };
+    const r = mergeState(loc, rem); return { n: r.speakTests.length, errs: !!(r.errs && r.errs.x), foo: r.foo }; });
+  ok('Sync behält Proben (2 + 1), Dauerfehler, unbekannte Felder: ' + JSON.stringify(m), m.n === 3 && m.errs && m.foo === 1);
+  await p.goto(URL + '#sprechprobe');
+  await p.click('#sp-lastfb');
+  await p.waitForSelector('#sp-said');
+  ok('Letzte Probe: gesagter Text + bessere Sätze sichtbar', /sono andato al lavoro/.test(await p.textContent('#sp-said')) && !!(await p.$('[data-sp]')));
+  // Probe ohne Rückmeldung (z. B. Fehler) → später nachholen
+  const nBefore = bodies.length;
+  await p.evaluate(() => { delete state.speakTests[state.speakTests.length - 1].fb; persist(); });
+  await p.goto(URL + '#home'); await p.goto(URL + '#sprechprobe');
+  await p.click('#sp-lastfb');
+  await p.waitForSelector('[data-sp]', { timeout: 10000 });
+  ok('fehlende Verbesserungen werden nachgeholt', bodies.length === nBefore + 1);
   ok('keine Fehler: ' + errs.join(' | '), !errs.length);
   await b.close();
   console.log(fail ? `${fail} FEHLER` : 'Alles OK');
